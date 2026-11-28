@@ -1,6 +1,6 @@
 # Brick ECU — Website and technical documentation
 
-Public website for the 121-pin Big Brick ECU only. C$799 fully equipped, with eight onboard IGBT ignition drivers and 256 MB SD logging included; no optional hardware configurations. Previous 94-pin wiring references are retired.
+Public website for the 121-pin Big Brick ECU and the separate BrickOS wireless adapter. C$799 fully equipped, with eight onboard IGBT ignition drivers and 256 MB SD logging included; no optional hardware configurations. Previous 94-pin wiring references are retired.
 
 ## Site structure
 
@@ -8,10 +8,14 @@ The storefront and the technical manuals are separate static pages. No framework
 
 | Route | Purpose |
 | --- | --- |
-| `/index.html` | Product overview and link to Big Brick ordering only |
+| `/index.html` | Store hub: Big Brick ECU and BrickOS adapter |
+| `/ecu.html` | Existing Big Brick editorial overview |
+| `/products/brickos.html` | Adapter product overview and target price |
+| `/docs/brickos.html` | Adapter manual, client devices and ECU compatibility |
+| `/docs/brickos-downloads.html` | Adapter release catalogue and official third-party downloads |
 | `[retired Mini Brick path]` | Mini Brick in-development preview and planned specifications |
 | `/products/big-brick.html` | Big Brick sales page |
-| `/docs/index.html` | Technical documentation index |
+| `/docs/index.html` | Product-specific documentation hub |
 | `/docs/big-brick.html` | Big Brick hardware specifications |
 | `[retired Mini Brick documentation]` | Mini Brick hardware specifications |
 | `/docs/big-brick-pinout.html` | 121-pin wiring status (cavity assignments pending) |
