@@ -47,7 +47,7 @@ The `/docs/index.html` landing page is organized by user task (engine lookup, 94
 
 ### Product separation
 
-Big Brick is a standalone engine controller with BrickOS integrated, including its own wireless tuning and client interfaces. It is not a bridge for other ECUs. The external BrickOS adapter adds the BrickOS experience to existing compatible third-party ECUs and does not control an engine independently. Each has its own navigation, documentation and downloads. Shared client software may appear in both product areas; adapter firmware never belongs in ECU downloads.
+Big Brick is a standalone engine controller with BrickOS integrated, including its own wireless tuning and client interfaces. It is not a bridge for other ECUs. The external BrickOS adapter adds the BrickOS experience to existing compatible third-party ECUs and does not control an engine independently. Each has its own navigation, documentation and downloads. Shared client software may appear in both product areas; adapter firmware is proprietary, not a public source or binary download. Public adapter descriptions focus on usage, client devices and external connections: female USB-A, female 2.5 mm RS232 serial jack, 12 V input and SMA antenna connector. Publish direct CIA client installers only when verified release assets exist. Do not advertise unreleased features.
 
 ### Purchasing
 
