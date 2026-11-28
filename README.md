@@ -8,14 +8,14 @@ The storefront and the technical manuals are separate static pages. No framework
 
 | Route | Purpose |
 | --- | --- |
-| `/index.html` | Store hub: Big Brick ECU and BrickOS adapter |
+| `/index.html` | Product selector only; separate ECU and adapter storefronts |
 | `/ecu.html` | Existing Big Brick editorial overview |
 | `/products/brickos.html` | Adapter product overview and target price |
-| `/docs/brickos.html` | Adapter manual, client devices and ECU compatibility |
+| `/docs/brickos.html` | External adapter manual, client devices and third-party ECU compatibility |
 | `/docs/brickos-downloads.html` | Adapter release catalogue and official third-party downloads |
 | `[retired Mini Brick path]` | Mini Brick in-development preview and planned specifications |
 | `/products/big-brick.html` | Big Brick sales page |
-| `/docs/index.html` | Product-specific documentation hub |
+| `/docs/index.html` | Big Brick ECU documentation hub |
 | `/docs/big-brick.html` | Big Brick hardware specifications |
 | `[retired Mini Brick documentation]` | Mini Brick hardware specifications |
 | `/docs/big-brick-pinout.html` | 121-pin wiring status (cavity assignments pending) |
@@ -44,6 +44,10 @@ The `/docs/index.html` landing page is organized by user task (engine lookup, 94
 - `docs/engine-finder.js` — searchable manufacturer/family/engine list with Piklopedia-style expandable source, wheel and wiring research sections and shareable engine deep links.
 - The five obsolete engine SVG sheets and five obsolete engine HTML pages were deliberately removed and replaced by the finder. Physical connector posters were retained.
 - `assets/` — original supplied PCB and vehicle photographs.
+
+### Product separation
+
+Big Brick is a standalone engine controller with BrickOS integrated, including its own wireless tuning and client interfaces. It is not a bridge for other ECUs. The external BrickOS adapter adds the BrickOS experience to existing compatible third-party ECUs and does not control an engine independently. Each has its own navigation, documentation and downloads. Shared client software may appear in both product areas; adapter firmware never belongs in ECU downloads.
 
 ### Purchasing
 

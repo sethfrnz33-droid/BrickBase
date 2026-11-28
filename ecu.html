@@ -133,7 +133,7 @@ body.home-tape {
  <nav class="nav wrap" aria-label="Main navigation">
   <a href="index.html" class="brand">BRICK<strong>ECU</strong></a>
   <button type="button" class="menu-toggle" aria-controls="main-links" aria-expanded="false">Menu</button>
-  <div class="navlinks" id="main-links"><a href="/index.html">Store</a><a href="/products/big-brick.html">ECU</a><a href="/products/brickos.html">BrickOS adapter</a><a href="/docs/index.html">Documentation</a><a href="/docs/downloads.html">Downloads</a></div>
+  <div class="navlinks" id="main-links"><a href="/index.html">All products</a><a href="/ecu.html" aria-current="page">ECU overview</a><a href="/products/big-brick.html">ECU store</a><a href="/docs/index.html">ECU documentation</a><a href="/docs/big-brick-pinout.html">Pinout</a><a href="/docs/downloads.html">ECU downloads</a></div>
  </nav>
 </header>
 <main class="home-main" id="main">
@@ -143,7 +143,7 @@ body.home-tape {
   <div class="home-hero-bottom">
    <div class="hero-copy">
     <h2>For the car that was finished last weekend.</h2>
-    <p>A 121-pin rusEFI-based ECU with configurable I/O. Choose suitable channels, wire them properly, and leave room for the next idea.</p>
+    <p>A 121-pin rusEFI-based ECU with configurable I/O and integrated BrickOS wireless tuning. Choose suitable channels, wire them properly, and leave room for the next idea.</p>
     <div class="hero-actions">
      <a class="primary-link" href="products/big-brick.html">See Big Brick</a>
      <a class="plain-link" href="docs/engine-setup.html">Read the install manual</a>
@@ -179,7 +179,7 @@ body.home-tape {
   <div class="detail">
    <span class="section-mark mono">02 / UNDER THE HOOD</span>
    <h2>THE HARDWARE.</h2>
-   <p>Two onboard LSU 4.9 controllers. Two H-bridges. Four high-side outputs. An ESP32 for Wi-Fi tuning. The connectors and pins are there—use the ones you need.</p>
+   <p>Two onboard LSU 4.9 controllers. Two H-bridges. Four high-side outputs. An onboard ESP32 running BrickOS for Wi-Fi tuning. The connectors and pins are there—use the ones you need.</p>
    <dl>
     <dt>Analog voltage</dt><dd>11 inputs</dd>
     <dt>Analog temperature</dt><dd>4 inputs</dd>
@@ -201,8 +201,8 @@ body.home-tape {
  </section>
 <section class="tuning-intro" aria-labelledby="tuning-title"><span class="section-mark mono">04 / TUNING INTERFACES</span>
 <div class="tuning-head"><h2 id="tuning-title">ECU TUNING ON A 3DS. YES, REALLY.</h2><p>Brick Tuner Suite brings calibration editing and live gauges to Nintendo 3DS and DSi over local ECU Wi-Fi. Both need a homebrew-enabled (modded) console; stock systems won't run the app.</p></div>
-<div class="tuning-grid"><article class="tuning-card"><span class="mono">NINTENDO 3DS / DSi</span><h3>Brick Tuner Suite</h3><p>Maps, curves, settings and live gauges on a Nintendo handheld. The 3DS also has a stereoscopic 3D map view that pops out of the screen; the DSi uses 2D. Both apps are experimental BrickOS homebrew, not official Nintendo software. See the <a href="/docs/brickos.html">BrickOS manual</a> for client compatibility.</p><p class="status">ACTIVE DEVELOPMENT · EXPERIMENTAL BUILDS</p><a href="docs/software.html">Handheld tuning details</a></article>
-<article class="tuning-card"><span class="mono">PHONE / WEB BROWSER</span><h3>Phone tuning. No app install.</h3><p>Connect your phone directly to the ECU's local Wi-Fi network to view live channels and edit calibrations in a browser—no additional app required.</p><p class="status">BRICK ECU WI-FI INTERFACE</p><a href="docs/software.html">Wireless tuning details</a></article></div></section>
+<div class="tuning-grid"><article class="tuning-card"><span class="mono">NINTENDO 3DS / DSi</span><h3>Brick Tuner Suite</h3><p>Maps, curves, settings and live gauges on a Nintendo handheld. The 3DS also has a stereoscopic 3D map view that pops out of the screen; the DSi uses 2D. Both apps are experimental BrickOS homebrew, not official Nintendo software. Big Brick includes this capability directly; the external adapter is not required.</p><p class="status">ACTIVE DEVELOPMENT · EXPERIMENTAL BUILDS</p><a href="docs/software.html">Handheld tuning details</a></article>
+<article class="tuning-card"><span class="mono">PHONE / WEB BROWSER</span><h3>Phone tuning. No app install.</h3><p>Connect your phone directly to Big Brick’s built-in BrickOS Wi-Fi network to view live channels and edit calibrations in a browser—no additional app required.</p><p class="status">INTEGRATED BRICKOS · NO ADAPTER REQUIRED</p><a href="docs/software.html">Wireless tuning details</a></article></div></section>
  <section class="build-band" aria-labelledby="price-title">
   <div>
    <span class="mono" style="color:#9bbcd0">05 / BIG BRICK / BUILT TO ORDER</span>
@@ -216,7 +216,7 @@ body.home-tape {
   </div>
  </section>
 </main>
-<footer class="footer"><div class="wrap footer-inner"><div><a class="brand" href="index.html">BRICK<strong>ECU</strong></a><p class="small">Big Brick · 121 pins · Built to order</p></div><div><a href="docs/index.html">Documentation</a> · <a href="docs/big-brick-pinout.html">Pinout</a> · <a href="terms.html">Terms</a></div></div></footer>
+<footer class="footer"><div class="wrap footer-inner"><div><a class="brand" href="/index.html">BRICK<strong>ECU</strong></a><p class="small">Big Brick · Standalone engine management</p></div><div><a href="/index.html">All products</a> · <a href="/docs/index.html">ECU documentation</a> · <a href="/docs/downloads.html">ECU downloads</a> · <a href="/terms.html">Terms</a></div></div></footer>
 <script src="site.js?v=20261119-no-assistant"></script>
 </body>
 </html>
