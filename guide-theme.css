@@ -643,3 +643,7 @@ a,a:hover,.release a,.home-tape .plain-link,.home-tape .tuning-card a{color:#f5c
  .top .navlinks a{display:block;min-height:44px;padding:10px 12px}
 }
 @media(max-width:760px){.release .columns,.home-tape .home-hero-bottom,.home-tape .home-story,.home-tape .home-details,.home-tape .tuning-grid{grid-template-columns:minmax(0,1fr)}.home-tape .hero-art{padding:12px}.home-tape .art-bottom{font-size:.65rem}.release .panel{overflow-x:auto}}
+
+/* Muted gold for secondary headings; retain the brighter primary accent. */
+:root{--heading-gold:#d9ad3d}
+.kicker,.section-label,.eyebrow,.docs-sidebar-label,.ef-eyebrow,.frame-head strong,.docs-page .doc-main>.frame>.frame-head strong,.release .eyebrow,.release .panel h3,.release section h2,.home-tape .section-mark,.home-tape .tuning-card h3,.home-tape .tuning-card .mono,.engine-guide h3,.engine-guide .eyebrow,.engine-guide>.eyebrow,.engine-guide .mini,.engine-guide .brick-stage-eyebrow,.engine-guide .brick-stage-head h3,.engine-guide .step-header .number,.docs-firmware-item h3,.docs-group-title h2,.policy-section h2{color:var(--heading-gold)}

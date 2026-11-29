@@ -159,3 +159,6 @@ body.brick-hub{background:radial-gradient(ellipse at 83% -10%,#51545a 0%,transpa
  .hub-main .tile{padding:18px}
 }
 @media(max-width:380px){.product-info{padding:18px}.adapter-facts{grid-template-columns:minmax(0,1fr)}.adapter-facts>div{border-right:0}.adapter-facts>div+div{border-top:2px solid #696d73}.product-bottom{align-items:flex-start;flex-direction:column}}
+
+/* Secondary heading hierarchy, without dimming prices or primary actions. */
+.hub-main .eyebrow,.hub-main h3,.hub-main section h2,.adapter-intro h1 .title-sub,.adapter-facts strong{color:var(--heading-gold,#d9ad3d)}

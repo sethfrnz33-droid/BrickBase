@@ -126,3 +126,5 @@ body:has(.pin-use-toast:not([hidden])) .pinout{padding-bottom:135px}
 .pinout .pinout-guide-promo>*{min-width:0}
 .pinout .pinout-guide-action{white-space:normal;text-align:center}
 @media(max-width:600px){.pinout .filters>*{width:100%}.pinout .map-scroll,.pinout .table-scroll{overflow-x:auto}}
+
+.pinout .eyebrow,.pinout h2,.pinout .wire-guide h3{color:var(--heading-gold,#d9ad3d)}
