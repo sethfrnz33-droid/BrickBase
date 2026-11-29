@@ -118,3 +118,11 @@ body:has(.pin-use-toast:not([hidden])) .pinout{padding-bottom:135px}
 .pinout,.pinout h1,.pinout h2{color:#f5c84c}.pinout p,.pinout .intro,.pinout .muted{color:#dce0e3}.pinout .eyebrow,.pinout a,.pinout .maptools a{color:#f5c84c}.pinout a:hover{color:#f5c84c}.pinout .notice,.pinout .guide-notes,.pinout .selection,.pinout .pinout-guide-promo{background:#3b3e43;color:#f5c84c;border-color:#585c62;border-left-color:#d4ae45}.pinout .notice strong,.pinout .pinout-guide-promo strong{color:#f5c84c}.pinout .legend span,.pinout .pinout-guide-promo p,.pinout .pinout-guide-foot{color:#dce0e3}.pinout .filters input,.pinout .filters select,.pinout .filters button{background:#42454a;color:#f5c84c;border-color:#585c62}.pinout .filters button:hover{background:#3b3e43;border-color:#d4ae45}.pinout .table-scroll{background:#42454a;border-color:#585c62;scrollbar-color:#71757b #383b40}.pinout th,.pinout .guide-table th{background:#3b3e43;color:#f5c84c;border-color:#585c62}.pinout td,.pinout .guide-table td{color:#dce0e3;border-color:#585c62}.pinout tr[data-pin]:hover,.pinout tr.active{background:#3b3e43}.pinout .pinout-guide-action{background:#e5b83e;color:#f1f1ef;border-color:#d4ae45}.pinout .pinout-guide-action:hover{background:#e5b83e;color:#f1f1ef}.pinout .map-scroll,.pinout .lsu-diagram object{border-color:#585c62}
 
 .pinout .pinout-guide-action,.pinout .pinout-guide-action:hover{background:#f5c84c;color:#26272a;border-color:#f5c84c}.pinout .notice,.pinout .pinout-guide-promo{border-left-color:#f5c84c}.pinout .filters button:hover{border-color:#f5c84c}.pinout .map-scroll{background:#22262b}
+
+/* Stronger pinout boundaries; preserve connector and signal colors. */
+.pinout .map-scroll,.pinout .table-scroll,.pinout .selection,.pinout .pinout-guide-promo,.pinout .guide-photo,.pinout .guide-notes{border-width:2px;border-color:#777b81;max-width:100%}
+.pinout .filters{gap:12px}.pinout .filters input,.pinout .filters select,.pinout .filters button,.pinout .pinout-guide-action{border-width:2px;min-width:0;max-width:100%}
+.pinout .maptools,.pinout .legend{min-width:0;flex-wrap:wrap}
+.pinout .pinout-guide-promo>*{min-width:0}
+.pinout .pinout-guide-action{white-space:normal;text-align:center}
+@media(max-width:600px){.pinout .filters>*{width:100%}.pinout .map-scroll,.pinout .table-scroll{overflow-x:auto}}

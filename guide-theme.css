@@ -602,3 +602,44 @@ a,a:hover,.release a,.home-tape .plain-link,.home-tape .tuning-card a{color:#f5c
 .engine-guide .figure figcaption{background:#414449;color:#dce0e3}
 .docs-page .doc-main .kv th,.docs-page .doc-main .kv td{color:#dce0e3}
 @media(max-width:760px){.navlinks.open{background:#33363b}}
+
+/* Layout refinement: stronger boundaries, natural content flow and safe wrapping. */
+:root{--line:#696d73;--guide-border:#696d73;--outline-strong:#777b81}
+.top,.home-tape .top{border-bottom:2px solid #777b81}
+.footer,.home-tape .footer{border-top:2px solid #777b81}
+.top .nav{gap:16px;min-width:0;flex-wrap:wrap}
+.top .brand{flex:0 0 auto}
+.top .navlinks{min-width:0;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.top .navlinks a{white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.menu-toggle,.home-tape .menu-toggle,.btn,.btn.ghost,.btn.primary,.release .linkbtn{border-width:2px}
+.frame,.docs-page .doc-main>.frame,.feature,.release .panel,.terminal-home .release .panel,.home-tape .tuning-card,.home-tape .build-band,.ef-workspace,.ef-results-pane,.ef-details-pane,.ef-research,.ef-layered,.ef-result,.ef-detail-card,.docs-local-nav,.docs-task-link,.site-resources-grid a{border:2px solid #696d73;min-width:0}
+.frame-head,.docs-page .doc-main>.frame>.frame-head{border-bottom:2px solid #696d73;flex-wrap:wrap;min-width:0}
+.notice,.release .note,.release p.note,.policy-risk{border-left-width:4px}
+.home-tape .home-hero,.home-tape .home-story,.home-tape .home-details,.home-tape .stripe,.home-tape .tuning-intro{border-bottom-width:2px}
+.home-tape .home-hero-bottom,.home-tape .home-story,.home-tape .home-details,.home-tape .tuning-grid,.release .columns,.docs-page .doc-grid{min-width:0}
+.home-tape .home-hero-bottom>*,.home-tape .home-story>*,.home-tape .home-details>*,.home-tape .tuning-grid>*,.release .columns>*,.docs-page .doc-grid>*{min-width:0}
+.home-tape .hero-art{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:12px;padding:16px;border:2px solid #777b81;min-height:0}
+.home-tape .hero-art img{grid-row:2;display:block;width:100%;height:auto;min-height:0;max-width:100%;aspect-ratio:3/2;object-fit:contain;padding:0}
+.home-tape .art-label,.home-tape .art-bottom{position:static;inset:auto;min-width:0;overflow-wrap:anywhere}
+.home-tape .art-bottom{display:flex;flex-wrap:wrap;gap:8px 18px}
+.release .approved-case{border:2px solid #777b81;min-width:0}
+.release .approved-case img{max-width:100%;height:auto;object-fit:contain}
+.release .panel,.home-tape .tuning-card,.frame-body{overflow-wrap:anywhere}
+.actions,.release .actions,.home-tape .hero-actions,.home-tape .band-actions{flex-wrap:wrap;gap:12px}
+.actions>a,.release .actions>a{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.footer-inner{flex-wrap:wrap;align-items:flex-start;gap:20px}
+.footer-inner>*{min-width:0;overflow-wrap:anywhere}
+.docs-page .doc-main,.docs-page .doc-side,.release .panel,.engine-guide .step,.engine-guide .option{min-width:0;max-width:100%}
+.docs-page .table-scroll,.docs-page .mini-table-wrap,.docs-page .audit-table-wrap,.docs-page .pin-table-wrap,.engine-guide .alias-table-scroll{max-width:100%;overflow-x:auto}
+.engine-guide .figure,.engine-guide .diagram-toggle,.engine-guide .wire-breakdown,.engine-guide .signal-reference,.engine-guide .manual-mobile-toc{border-width:2px;border-color:#696d73;min-width:0}
+.engine-guide .figure img,.engine-guide .figure svg{display:block;max-width:100%;height:auto}
+.engine-guide .step-header,.engine-guide .flow,.engine-guide .chiprow{min-width:0}
+.engine-guide .step-header>div,.engine-guide .flow>div,.engine-guide .chip{min-width:0;overflow-wrap:anywhere}
+@media(max-width:1000px){
+ .top .nav{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;padding-block:10px}
+ .top .menu-toggle{display:inline-flex;align-items:center;justify-content:center;min-height:44px}
+ .top .navlinks{display:none;flex-basis:100%;width:100%;flex-direction:column;align-items:stretch;justify-content:flex-start;max-height:calc(100dvh - 90px);overflow-y:auto;padding:10px 0 4px}
+ .top .navlinks.open{display:flex}
+ .top .navlinks a{display:block;min-height:44px;padding:10px 12px}
+}
+@media(max-width:760px){.release .columns,.home-tape .home-hero-bottom,.home-tape .home-story,.home-tape .home-details,.home-tape .tuning-grid{grid-template-columns:minmax(0,1fr)}.home-tape .hero-art{padding:12px}.home-tape .art-bottom{font-size:.65rem}.release .panel{overflow-x:auto}}
