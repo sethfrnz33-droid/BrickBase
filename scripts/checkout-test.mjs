@@ -31,3 +31,11 @@ test("missing binding and malformed key are distinguished; surrounding whitespac
  for(const value of ["rk_"+"live_mock","rk_"+"test_","\"rk_"+"test_mock\""]){const r=await handleRequest(req(body),{...env,STRIPE_TEST_KEY:value},stripe);assert.equal(r.status,503);assert.match((await r.json()).error,/not a valid restricted test key format/);}
  assert.equal((await handleRequest(req(body),{...env,STRIPE_TEST_KEY:" \n"+"rk_"+"test_mock"+"\r\n "},stripe)).status,200);assert.equal(calls,1);
 });
+
+test("status identifies deployment and binding state without exposing credentials",async()=>{
+ const request=new Request(origin+"/api/checkout-test/status");
+ for(const [value,state] of [[undefined,"missing"],["rk_"+"test_mock","present"],["invalid","invalid_format"]]){
+ const response=await handleRequest(request,{...env,STRIPE_TEST_KEY:value,CF_VERSION_METADATA:{id:"mock-version"}});
+ assert.deepEqual(await response.json(),{build:"binding-check-v3",deployment:"mock-version",testKeyBinding:state,testOnly:true});
+ }
+});

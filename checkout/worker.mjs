@@ -69,6 +69,11 @@ export async function handleRequest(request,env,stripeFetch=fetch) {
   const url=new URL(request.url);
   if(!url.pathname.startsWith("/api/checkout-test/")) return env.ASSETS.fetch(request);
   if(url.pathname==="/api/checkout-test/options"&&request.method==="GET") return json(options());
+  if(url.pathname==="/api/checkout-test/status"&&request.method==="GET") {
+    const value=env.STRIPE_TEST_KEY;
+    const state=typeof value!=="string"||!value.trim()?"missing":/^rk_test_[A-Za-z0-9]+$/.test(value.trim())?"present":"invalid_format";
+    return json({build:"binding-check-v3",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
+  }
   if(url.pathname!=="/api/checkout-test/session") return json({error:"Not found"},404);
   if(request.method!=="POST") return json({error:"Method not allowed"},405);
   if(!ORIGINS.has(url.origin)||request.headers.get("origin")!==url.origin) return json({error:"Origin not allowed"},403);
