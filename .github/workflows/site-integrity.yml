@@ -28,3 +28,6 @@ jobs:
         run: node scripts/ten-stage-audit.mjs
       - name: Verify engine research and source counts
         run: node scripts/research-audit.mjs
+
+      - name: Test checkout shipping rules and safety guards
+        run: node --test scripts/checkout-test.mjs

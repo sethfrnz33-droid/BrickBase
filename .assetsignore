@@ -1,0 +1,16 @@
+/.git/
+/.github/
+/checkout/
+/scripts/
+/ai/
+/wrangler.json
+/wrangler.jsonc
+/.assetsignore
+/.gitignore
+/.wrangler/
+/node_modules/
+/.dev.vars*
+/.env*
+/README.md
+/LICENSE
+/PHOTO_GUIDE.md

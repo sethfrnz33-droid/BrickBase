@@ -1,0 +1,24 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {handleRequest,checkoutParams} from "../checkout/worker.mjs";
+const origin="https://brickecu.com";
+const requestId="12345678-1234-4123-8123-123456789abc";
+const env={STRIPE_TEST_KEY:"rk_"+"test_mock",ASSETS:{fetch:()=>new Response("asset")}};
+const req=(input,headers={})=>new Request(origin+"/api/checkout-test/session",{method:"POST",headers:{origin,"content-type":"application/json",...headers},body:JSON.stringify(input)});
+test("all eight rates, fixed CAD, destination locked",()=>{
+ for(const [country,small,big] of [["CA",2000,3000],["US",2500,4500],["GB",4000,7500],["AU",5000,9000]])for(const [product,amount,shipping] of [["brickos",12000,small],["bigbrick",79900,big]]){
+ const p=checkoutParams(product,country,origin);assert.equal(p.get("line_items[0][price_data][unit_amount]"),String(amount));assert.equal(p.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"),String(shipping));assert.equal(p.get("shipping_address_collection[allowed_countries][0]"),country);assert.equal(p.get("shipping_options[0][shipping_rate_data][fixed_amount][currency]"),"cad");assert.equal(p.get("automatic_tax[enabled]"),"false");
+ }
+ assert.equal(checkoutParams("brickos","JP",origin),null);assert.equal(checkoutParams("__proto__","CA",origin),null);assert.equal(checkoutParams("brickos","CA","https://attacker.example"),null);
+});
+test("test session checks server-side and redirects only to Stripe",async()=>{
+ let calls=0;const stripe=async(url,init)=>{calls++;assert.equal(url,"https://api.stripe.com/v1/checkout/sessions");assert.equal(init.body.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"),"4500");return Response.json({id:"cs_test_example",livemode:false,url:"https://checkout.stripe.com/c/pay/cs_test_example"});};
+ const body={product:"bigbrick",country:"US",requestId};
+ assert.equal((await handleRequest(req({...body,amount:1}),env,stripe)).status,400);
+ assert.equal((await handleRequest(req(body,{origin:"https://attacker.example"}),env,stripe)).status,403);
+ assert.equal((await handleRequest(req(body),{...env,STRIPE_TEST_KEY:"rk_"+"live_mock"},stripe)).status,503);
+ assert.equal((await handleRequest(req({...body,country:"JP"}),env,stripe)).status,400);
+ const response=await handleRequest(req(body),env,stripe);assert.equal(response.status,200);assert.equal((await response.json()).test,true);assert.equal(calls,1);
+ for(const s of [{id:"cs_live_fake",livemode:true,url:"https://checkout.stripe.com/x"},{id:"cs_test_fake",livemode:false,url:"https://attacker.example/x"}])assert.equal((await handleRequest(req(body),env,async()=>Response.json(s))).status,502);
+ assert.equal(await (await handleRequest(new Request(origin+"/index.html"),env)).text(),"asset");
+});
