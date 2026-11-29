@@ -22,3 +22,12 @@ test("test session checks server-side and redirects only to Stripe",async()=>{
  for(const s of [{id:"cs_live_fake",livemode:true,url:"https://checkout.stripe.com/x"},{id:"cs_test_fake",livemode:false,url:"https://attacker.example/x"}])assert.equal((await handleRequest(req(body),env,async()=>Response.json(s))).status,502);
  assert.equal(await (await handleRequest(new Request(origin+"/index.html"),env)).text(),"asset");
 });
+
+test("missing binding and malformed key are distinguished; surrounding whitespace is normalized",async()=>{
+ const body={product:"brickos",country:"CA",requestId};
+ let calls=0;
+ const stripe=async(url,init)=>{calls++;assert.equal(init.headers.authorization,"Bearer rk_"+"test_mock");return Response.json({id:"cs_test_example",livemode:false,url:"https://checkout.stripe.com/c/pay/cs_test_example"});};
+ for(const value of [undefined,"  "]){const r=await handleRequest(req(body),{...env,STRIPE_TEST_KEY:value},stripe);assert.equal(r.status,503);assert.match((await r.json()).error,/missing or empty/);}
+ for(const value of ["rk_"+"live_mock","rk_"+"test_","\"rk_"+"test_mock\""]){const r=await handleRequest(req(body),{...env,STRIPE_TEST_KEY:value},stripe);assert.equal(r.status,503);assert.match((await r.json()).error,/not a valid restricted test key format/);}
+ assert.equal((await handleRequest(req(body),{...env,STRIPE_TEST_KEY:" \n"+"rk_"+"test_mock"+"\r\n "},stripe)).status,200);assert.equal(calls,1);
+});

@@ -73,8 +73,10 @@ export async function handleRequest(request,env,stripeFetch=fetch) {
   if(request.method!=="POST") return json({error:"Method not allowed"},405);
   if(!ORIGINS.has(url.origin)||request.headers.get("origin")!==url.origin) return json({error:"Origin not allowed"},403);
   if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||"")) return json({error:"JSON required"},415);
-  const key=env.STRIPE_TEST_KEY;
-  if(typeof key!=="string"||!key.startsWith("rk_"+"test_")) return json({error:"Restricted Stripe test key is not configured. No payment created."},503);
+  const rawKey=env.STRIPE_TEST_KEY;
+  if(typeof rawKey!=="string"||!rawKey.trim()) return json({error:"STRIPE_TEST_KEY binding missing or empty in the active Worker deployment. No payment created."},503);
+  const key=rawKey.trim();
+  if(!/^rk_test_[A-Za-z0-9]+$/.test(key)) return json({error:"STRIPE_TEST_KEY binding exists but is not a valid restricted test key format. No payment created."},503);
   let input;
   try {input=await readSmallJson(request);} catch {return json({error:"Invalid request"},400);}
   if(!input||Array.isArray(input)||typeof input!=="object"||Object.keys(input).sort().join(",")!=="country,product,requestId") return json({error:"Invalid request fields"},400);
