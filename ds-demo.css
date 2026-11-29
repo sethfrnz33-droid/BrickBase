@@ -1,0 +1,58 @@
+/* Standalone demonstration of the native 3DS interface. No ECU I/O. */
+.hub-main .ds-demo{margin-top:40px;padding:28px;border:3px solid #777b81;border-radius:14px;background:linear-gradient(145deg,#44474c,#36393e);min-width:0}
+.ds-demo *{box-sizing:border-box}
+.ds-demo-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px 24px;flex-wrap:wrap}
+.hub-main .ds-demo .ds-demo-head h2{font-size:clamp(1.8rem,3.6vw,2.65rem);line-height:1.12;color:#f1f1ef;margin:6px 0 10px}
+.ds-demo-head>div:first-child{max-width:730px;min-width:0}
+.ds-demo-tag{color:#f5c84c;background:#34363a;padding:7px 10px;border:1px solid #777b81;border-radius:6px;font:700 .65rem/1.4 ui-monospace,monospace;max-width:100%;overflow-wrap:anywhere}
+.ds-demo-tabs{display:flex;flex-wrap:wrap;gap:9px;margin:12px 0 22px}
+.ds-demo-tabs button{background:#34363a;color:#e1e4e6;border:2px solid #777b81;border-radius:7px;padding:9px 15px;min-height:44px;font:700 .83rem system-ui,sans-serif;cursor:pointer}
+.ds-demo-tabs button[aria-pressed=true]{background:#f5c84c;border-color:#f5c84c;color:#26272a}
+.ds-demo-view{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,4fr);gap:24px;align-items:start}
+.ds-demo-view[hidden]{display:none}
+.ds-display{min-width:0}
+.ds-lcd-label{display:block;font:650 .66rem/1.4 ui-monospace,monospace;letter-spacing:.08em;color:#bfc5ca;margin:0 0 8px}
+.ds-lcd{container-type:inline-size;position:relative;display:flex;flex-direction:column;background:radial-gradient(ellipse at 50% 5%,#13222f,#020407 75%);border:2px solid #1a1b1d;border-radius:8px;overflow:hidden;color:#f8fbfc;font-family:system-ui,sans-serif;box-shadow:0 4px 12px #1118}
+.ds-lcd-top{aspect-ratio:5/3}
+.ds-lcd-bottom{aspect-ratio:4/3}
+.ds-preview-top{height:100%;display:grid;grid-template-columns:minmax(0,86fr) minmax(0,294fr);gap:2cqw;padding:2cqw}
+.ds-rail{min-width:0;background:#0c141d;border:1px solid #2b404e;border-radius:1.6cqw;padding:1.7cqw 1.3cqw;display:flex;flex-direction:column;justify-content:space-between;font-size:2.2cqw;line-height:1.25;color:#acbcca}
+.ds-rail>b{font-size:2.2cqw;color:#97e7f5;border-bottom:1px solid #2a353f;padding-bottom:1.1cqw}
+.ds-rail strong,.ds-tune-rail strong{display:block;font-size:3.05cqw;color:#68ebba;margin-top:1cqw;line-height:1.2}
+.ds-rail small{font-size:1.85cqw;color:#acbcca}
+.ds-battery{display:flex;gap:.55cqw;margin:1.5cqw 0 .6cqw}
+.ds-battery i{display:block;flex:1;height:2.3cqw;background:#68ebba}
+.ds-battery i:last-child{background:#2a353f}
+.ds-gauge-grid{display:grid;min-width:0;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));gap:1.9cqw}
+.ds-gauge{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.2cqw;min-width:0;min-height:0;border:1px solid #385260;background:#0e1820;border-radius:1.8cqw;box-shadow:0 2px 0 #0009;padding:.4cqw 1cqw}
+.ds-gauge:after{content:"";position:absolute;right:1cqw;top:1.4cqw;width:.65cqw;height:1.8cqw;background:#68ebba}
+.ds-gauge>span{font-size:3cqw;color:#acbcca;line-height:1.1}
+.ds-gauge>strong{font-size:6.4cqw;line-height:1.05;font-variant-numeric:tabular-nums;font-weight:650;color:#f8fbfc}
+.ds-gauge>small{font-size:2.3cqw;line-height:1.1;color:#acbcca;align-self:flex-end}
+.ds-statusbar{display:flex;align-items:center;gap:2cqw;flex:0 0 11.7%;background:#080b10;border-bottom:1px solid #2a353f;padding:1.4cqw 2cqw;font-size:3.1cqw;line-height:1.15;font-weight:650;color:#f8fbfc}
+.ds-statusbar b{background:#5bc0db;padding:.45cqw 1.3cqw;border-radius:1.2cqw;color:#09121b}
+.ds-statusbar i{margin-left:auto;width:5cqw;height:2.5cqw;border-radius:1cqw;background:#68ebba}
+.hub-main .ds-demo .ds-lcd h3{font:650 3.8cqw/1.15 system-ui,sans-serif;margin:2cqw 3.6cqw 1.7cqw;color:#f8fbfc}
+.ds-workspaces{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));flex:1;min-height:0;gap:2cqw;padding:0 2.5cqw 2cqw}
+.ds-workspace{display:grid;grid-template-columns:9cqw minmax(0,1fr);grid-template-rows:auto auto;align-content:center;align-items:center;gap:1.2cqw 2cqw;min-width:0;background:#0d1218;border:1px solid #2a353f;border-radius:2cqw;padding:2cqw}
+.ds-workspace:first-child{background:#1b3139;border-left:3px solid #68ebba}
+.ds-workspace svg{width:9cqw;height:9cqw;display:block}
+.ds-workspace strong{font-size:3.55cqw;line-height:1.15;color:#f8fbfc;overflow-wrap:anywhere}
+.ds-workspace small{grid-column:1/-1;color:#acbcca;font-size:2.35cqw;line-height:1.2;overflow-wrap:anywhere}
+.ds-hint,.hub-main .ds-demo .ds-hint{color:#97e7f5;font-size:2.4cqw;line-height:1.25;background:#080b10;padding:1.6cqw 2.7cqw;margin:0}
+.ds-tune-grid{display:grid;grid-template-columns:minmax(0,316fr) minmax(0,63fr);gap:2cqw;flex:1;min-height:0;padding:2cqw}
+.ds-categories{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(6,minmax(0,1fr));gap:1cqw;min-width:0}
+.ds-category{background:#0d1218;border:1px solid #2a353f;border-radius:1.2cqw;display:flex;gap:.75cqw;align-items:center;min-width:0;padding:.4cqw .8cqw}
+.ds-category:first-child{background:#1b3139;border-left:2px solid #68ebba}
+.ds-category img{display:block;width:6.9cqw;height:6.9cqw;object-fit:contain;flex:0 0 auto}
+.ds-category span{font-size:2.75cqw;line-height:1.1;color:#f8fbfc;overflow-wrap:anywhere}
+.ds-tune-rail{display:grid;grid-template-rows:repeat(3,minmax(0,1fr));gap:2cqw;min-width:0}
+.ds-tune-rail>div{display:flex;flex-direction:column;justify-content:center;align-items:center;border:1px solid #2a353f;border-radius:1.3cqw;background:#0d1218;font-size:2.8cqw;color:#acbcca}
+.ds-tune-rail strong{font-size:4.15cqw;color:#f8fbfc}
+.ds-tune-hint{color:#97e7f5;font-size:2.45cqw;line-height:1.25;padding:0 2cqw .7cqw}
+.ds-context-content{padding:3cqw}
+.hub-main .ds-demo .ds-context-content h3{margin:1cqw 0 3cqw;font-size:5cqw}
+.hub-main .ds-demo .ds-context-content p{font-size:3.8cqw;line-height:1.45;color:#acbcca}
+.hub-main .ds-demo .ds-demo-disclaimer{font-size:.8rem;line-height:1.55;color:#c2c6ca;margin:16px 0 0}
+@media(max-width:760px){.hub-main .ds-demo{padding:16px}.ds-demo-view{grid-template-columns:minmax(0,1fr);gap:18px}.ds-display:nth-child(2){width:90%;max-width:480px;margin:auto}}
+@supports not (font-size:1cqw){.ds-lcd{aspect-ratio:auto;min-height:220px}.ds-lcd *{font-size:12px!important}.ds-gauge strong{font-size:22px!important}.ds-category img,.ds-workspace svg{width:22px;height:22px}.ds-preview-top,.ds-tune-grid{min-height:220px}}
