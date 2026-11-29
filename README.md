@@ -224,3 +224,7 @@ The site also links documented [rusEFI community running projects](docs/RUSEFI_R
 ## Website help
 
 Brick ECU now uses direct navigation to its installation guide, 121-pin pinout, technical specifications and software documentation. The experimental Ask Brick AI widget and searchable auto-answer page have been removed from the public website. The optional backend was retired in source and returns HTTP 410 after redeployment; any independently deployed Cloudflare Worker must also be disabled in the Cloudflare dashboard to guarantee shutdown.
+
+
+### BrickOS preorder launch
+Adapter is the primary storefront product, C$120 CAD; preorder window November 28–December 19, 2026. Activate the checkout only once the actual BrickOS physical-product payment URL and seller terms are configured. Never reuse the ECU product checkout. The current page explicitly states payment is pending. Verify applicable shipping, taxes, accessories, dispatch date, cancellation/refund and warranty terms before collecting money.
