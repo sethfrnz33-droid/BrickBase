@@ -65,14 +65,14 @@ async function readSmallJson(request) {
     return JSON.parse(body);
   } finally {reader.releaseLock();}
 }
-export async function handleRequest(request,env,stripeFetch=fetch) {
+export async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetch(url,init)) {
   const url=new URL(request.url);
   if(!url.pathname.startsWith("/api/checkout-test/")) return env.ASSETS.fetch(request);
   if(url.pathname==="/api/checkout-test/options"&&request.method==="GET") return json(options());
   if(url.pathname==="/api/checkout-test/status"&&request.method==="GET") {
     const value=env.STRIPE_TEST_KEY;
     const state=typeof value!=="string"||!value.trim()?"missing":/^rk_test_[A-Za-z0-9]+$/.test(value.trim())?"present":"invalid_format";
-    return json({build:"binding-check-v3",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
+    return json({build:"stripe-transport-v4",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
   }
   if(url.pathname!=="/api/checkout-test/session") return json({error:"Not found"},404);
   if(request.method!=="POST") return json({error:"Method not allowed"},405);
@@ -90,17 +90,26 @@ export async function handleRequest(request,env,stripeFetch=fetch) {
   if(!params) return json({error:"Unsupported product or destination; other destinations require an individual quote."},400);
   try {
     const response=await stripeFetch("https://api.stripe.com/v1/checkout/sessions",{
-      method:"POST",redirect:"error",
+      method:"POST",redirect:"manual",
       headers:{authorization:"Bearer "+key,"stripe-version":STRIPE_VERSION,"content-type":"application/x-www-form-urlencoded",
         "idempotency-key":"brickecu-test-"+input.product+"-"+input.country+"-"+input.requestId},
       body:params,signal:AbortSignal.timeout(15000)
     });
-    const session=await response.json();
-    if(!response.ok) return json({error:"Stripe test checkout rejected the request. Check test key permissions and Stripe Workbench logs.",stripeStatus:response.status},502);
+    if(response.status>=300&&response.status<400) return json({error:"Stripe returned an unexpected redirect; blocked without forwarding credentials.",stripeStatus:response.status},502);
+    let session;
+    try {session=await response.json();} catch {return json({error:"Stripe returned a non-JSON response (HTTP "+response.status+").",stripeStatus:response.status},502);}
+    if(!response.ok) {
+      const code=session?.error?.code;
+      const safeCode=typeof code==="string"&&/^[a-z0-9_]{1,64}$/.test(code)?code:null;
+      return json({error:"Stripe rejected checkout (HTTP "+response.status+(safeCode?", "+safeCode:"")+"). Check Stripe Workbench logs.",stripeStatus:response.status},502);
+    }
     if(session.livemode!==false||typeof session.id!=="string"||!session.id.startsWith("cs_test_")||typeof session.url!=="string") return json({error:"Unexpected checkout response; no redirect."},502);
     const destination=new URL(session.url);
     if(destination.protocol!=="https:"||destination.hostname!=="checkout.stripe.com"||destination.port||destination.username||destination.password) return json({error:"Unexpected checkout host"},502);
     return json({url:session.url,test:true});
-  } catch {return json({error:"Stripe test checkout unavailable. Retry with the same request."},502);}
+  } catch(e) {
+    const kind=e?.name==="TimeoutError"||e?.name==="AbortError"?"timeout":e?.name==="TypeError"?"transport type error":"transport failure";
+    return json({error:"Stripe request failed: "+kind+". Retry with the same request."},502);
+  }
 }
 export default {fetch(request,env){return handleRequest(request,env);}};
