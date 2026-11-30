@@ -17,8 +17,9 @@ export async function gmailHealth(env,fetcher=(url,init)=>globalThis.fetch(url,i
  if(missing.length)return {state:"not_configured",missing};
  try{await accessToken(env,fetcher);return {state:"authorized"};}catch(e){return {state:"retryable",diagnostic:e?.diagnostic||diagnostic("oauth",0,"unknown")};}
 }
-function validOrder(order,kind){return typeof order?.test==="boolean"&&typeof order.email==="string"&&order.email.length<=254&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}$/.test(order.email)&&(kind==="shipping"?order.fulfillment==="shipped"&&!!order.carrier&&!!order.tracking:kind==="confirmation"&&order.state==="paid"&&order.currency==="cad"&&[order.subtotal,order.shipping,order.tax??0,order.total].every(n=>Number.isSafeInteger(n)&&n>=0)&&order.total===order.subtotal+order.shipping+(order.tax??0));}
+function validOrder(order,kind){return typeof order?.test==="boolean"&&typeof order.email==="string"&&order.email.length<=254&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}$/.test(order.email)&&(kind==="shipping"?order.fulfillment==="shipped"&&!!order.carrier&&!!order.tracking:kind==="packing"?order.fulfillment==="packed":kind==="confirmation"&&order.state==="paid"&&order.currency==="cad"&&[order.subtotal,order.shipping,order.tax??0,order.total].every(n=>Number.isSafeInteger(n)&&n>=0)&&order.total===order.subtotal+order.shipping+(order.tax??0));}
 export function sendShippingEmail(order,env,fetcher){return sendOrderEmail(order,env,"shipping",fetcher);}
+export function sendPackingEmail(order,env,fetcher){return sendOrderEmail(order,env,"packing",fetcher);}
 export function sendConfirmationEmail(order,env,fetcher){return sendOrderEmail(order,env,"confirmation",fetcher);}
 async function sendOrderEmail(order,env,kind,fetcher=(url,init)=>globalThis.fetch(url,init)){
  if(!gmailConfigured(env))throw Error("Gmail is not configured.");
@@ -27,9 +28,9 @@ async function sendOrderEmail(order,env,kind,fetcher=(url,init)=>globalThis.fetc
 
  const token=await accessToken(env,fetcher);
  const money=n=>"CAD $"+(n/100).toFixed(2);
- const lines=kind==="shipping"?[order.test?"This is a Brick ECU TEST shipping notification. No real parcel was dispatched.":"Your Brick ECU order has shipped.","","Order: "+order.reference,"Product: "+order.product,"Carrier: "+order.carrier,"Tracking: "+order.tracking]:[order.test?"This is a Brick ECU TEST order confirmation. No real payment was taken.":"Thank you for your Brick ECU order. Your payment has been received.","","Order: "+order.reference,"Product: "+order.product,"Quantity: 1","Subtotal: "+money(order.subtotal),"Shipping: "+money(order.shipping),"Tax: "+money(order.tax??0),"Total: "+money(order.total),"","We will send shipping details when your order is dispatched."];
+ const lines=kind==="shipping"?[order.test?"This is a Brick ECU TEST shipping notification. No real parcel was dispatched.":"Your Brick ECU order has shipped.","","Order: "+order.reference,"Product: "+order.product,"Carrier: "+order.carrier,"Tracking: "+order.tracking]:kind==="packing"?[order.test?"This is a Brick ECU TEST packing notification. No real parcel was packed.":"Your Brick ECU order has been packed and is awaiting dispatch.","","Order: "+order.reference,"Product: "+order.product,"","We will email your carrier and tracking details when your order ships."]:[order.test?"This is a Brick ECU TEST order confirmation. No real payment was taken.":"Thank you for your Brick ECU order. Your payment has been received.","","Order: "+order.reference,"Product: "+order.product,"Quantity: 1","Subtotal: "+money(order.subtotal),"Shipping: "+money(order.shipping),"Tax: "+money(order.tax??0),"Total: "+money(order.total),"","We will send shipping details when your order is dispatched."];
  const body=[...lines,"","Questions? Reply to "+mailbox].join("\r\n");
- const mime=["From: Brick ECU <"+mailbox+">","To: "+recipient,"Reply-To: "+mailbox,"Subject: "+(order.test?"[TEST] ":"")+"Brick ECU "+(kind==="shipping"?"shipping confirmation":"order confirmation"),"MIME-Version: 1.0","Content-Type: text/plain; charset=UTF-8","Content-Transfer-Encoding: base64","",base64(body).match(/.{1,76}/g).join("\r\n")].join("\r\n");
+ const mime=["From: Brick ECU <"+mailbox+">","To: "+recipient,"Reply-To: "+mailbox,"Subject: "+(order.test?"[TEST] ":"")+"Brick ECU "+(kind==="shipping"?"shipping confirmation":kind==="packing"?"order packed":"order confirmation"),"MIME-Version: 1.0","Content-Type: text/plain; charset=UTF-8","Content-Transfer-Encoding: base64","",base64(body).match(/.{1,76}/g).join("\r\n")].join("\r\n");
  const response=await fetcher("https://gmail.googleapis.com/gmail/v1/users/me/messages/send",{method:"POST",redirect:"manual",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({raw:base64(mime).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}),signal:AbortSignal.timeout(15000)});
  if(!response.ok){let error;try{error=(await response.json()).error;}catch{}throw Object.assign(Error("Gmail rejected the message."),{safeRetry:[400,401,403,404,429].includes(response.status),diagnostic:diagnostic("gmail",response.status,error?.errors?.[0]?.reason||error?.status)});}
  const result=await response.json();if(typeof result.id!=="string"||!result.id)throw Error("Gmail send outcome uncertain. Check Sent mail before retrying.");
@@ -43,7 +44,7 @@ export class ShippingNotification {
   if(request.method!=="POST")return Response.json({state:"unavailable"},{status:405});
   const order=await request.json();
   const kind=order.kind??"shipping";
-  if(!["shipping","confirmation"].includes(kind))return Response.json({state:"invalid_order"});
+  if(!["shipping","packing","confirmation"].includes(kind))return Response.json({state:"invalid_order"});
   if(new URL(request.url).pathname==="/status"){const record=await this.ctx.storage.get(kind);return Response.json({state:record?.state||"not_sent",diagnostic:record?.diagnostic||null});}
   if(!gmailConfigured(this.env))return Response.json({state:"not_configured"});
   if(!validOrder(order,kind))return Response.json({state:"invalid_order"});
@@ -67,6 +68,7 @@ export class ShippingNotification {
  }
 }
 export function notifyShipping(order,env){return notifyOrder(order,env,"shipping");}
+export function notifyPacking(order,env){return notifyOrder(order,env,"packing");}
 export function notifyConfirmation(order,env){return notifyOrder(order,env,"confirmation");}
 async function notifyOrder(order,env,kind){
  if(!gmailConfigured(env))return {state:"not_configured"};
@@ -80,4 +82,4 @@ async function notifyOrder(order,env,kind){
  }catch{return {state:"uncertain"};}
 }
 
-export async function notificationStatus(id,env){if(!env.SHIPPING_NOTIFICATIONS)return {confirmation:{state:"unavailable"},shipping:{state:"unavailable"}};try{const stub=env.SHIPPING_NOTIFICATIONS.get(env.SHIPPING_NOTIFICATIONS.idFromName(id));const result=await Promise.all(["confirmation","shipping"].map(async kind=>{const response=await stub.fetch("https://shipping.internal/status",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({kind})});if(!response.ok)return {state:"unavailable"};return response.json();}));return {confirmation:result[0],shipping:result[1]};}catch{return {confirmation:{state:"unavailable"},shipping:{state:"unavailable"}};}}
+export async function notificationStatus(id,env){if(!env.SHIPPING_NOTIFICATIONS)return {confirmation:{state:"unavailable"},packing:{state:"unavailable"},shipping:{state:"unavailable"}};try{const stub=env.SHIPPING_NOTIFICATIONS.get(env.SHIPPING_NOTIFICATIONS.idFromName(id));const result=await Promise.all(["confirmation","packing","shipping"].map(async kind=>{const response=await stub.fetch("https://shipping.internal/status",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({kind})});if(!response.ok)return {state:"unavailable"};return response.json();}));return {confirmation:result[0],packing:result[1],shipping:result[2]};}catch{return {confirmation:{state:"unavailable"},packing:{state:"unavailable"},shipping:{state:"unavailable"}};}}
