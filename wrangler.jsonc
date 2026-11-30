@@ -13,6 +13,7 @@
   },
   "vars": {
     "ORDER_ACCESS_AUD": "664940b7800d3effe3506c0d5cce23ca69234e0561c077e626c2d2bd2058ff7d",
-    "ORDER_ACCESS_TEAM_DOMAIN": "https://shrill-wood-0a01.cloudflareaccess.com"
+    "ORDER_ACCESS_TEAM_DOMAIN": "https://shrill-wood-0a01.cloudflareaccess.com",
+    "ORDER_ACCESS_EMAIL": "sethfrnz33@gmail.com"
   }
 }
