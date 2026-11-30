@@ -10,5 +10,8 @@
   },
   "version_metadata": {
     "binding": "CF_VERSION_METADATA"
+  },
+  "vars": {
+    "ORDER_ACCESS_AUD": "664940b7800d3effe3506c0d5cce23ca69234e0561c077e626c2d2bd2058ff7d"
   }
 }
