@@ -2,6 +2,8 @@ import {gmailConfigured,gmailHealth,notifyShipping,notifyPacking,notifyConfirmat
 export {ShippingNotification} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs,deskCss,liveDeskHtml,liveDeskJs} from "./order-desk-assets.mjs";
+const JSON_HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex"};
+const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
 // Separate test and live credentials, APIs, webhooks and dashboards. Live creation fails closed.
 function makeCheckout(live){
 const mode=live?"live":"test", prefix="/api/checkout-"+mode, page="/checkout-"+mode+".html";
@@ -36,8 +38,6 @@ const REGIONS = [
 ];
 const ORIGINS = new Set(["https://brickecu.com","https://www.brickecu.com"]);
 const STRIPE_VERSION = "2026-11-18.endive";
-const JSON_HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex"};
-const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
 function quote(product,country,env={}) {
   if(typeof product!=="string"||!Object.hasOwn(PRODUCTS,product)||typeof country!=="string") return null;
   if(live){const rates=approvedRates(env);if(!allowedCountries(env).has(country)||!Object.hasOwn(rates,country))return null;const p=PRODUCTS[product];return {name:p.name,amount:p.amount,shipping:rates[country][product],region:country};}
