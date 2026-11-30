@@ -37,7 +37,7 @@ test("status identifies deployment and binding state without exposing credential
  const request=new Request(origin+"/api/checkout-test/status");
  for(const [value,state] of [[undefined,"missing"],["rk_"+"test_mock","present"],["invalid","invalid_format"]]){
  const response=await handleRequest(request,{...env,STRIPE_TEST_KEY:value,CF_VERSION_METADATA:{id:"mock-version"}});
- assert.deepEqual(await response.json(),{build:"private-order-desk-v9",deployment:"mock-version",testKeyBinding:state,testOnly:true});
+ assert.deepEqual(await response.json(),{build:"private-order-desk-v10",deployment:"mock-version",testKeyBinding:state,testOnly:true});
  }
 });
 
@@ -77,7 +77,7 @@ test("webhook fails closed without a signing secret or valid signature",async()=
  assert.equal((await handleRequest(request(),{...env,STRIPE_TEST_WEBHOOK_SECRET:"whsec_mock"})).status,400);
 });
 
-test("owner order list is private and only includes webhook-verified paid test orders",async()=>{
+test("owner order list is private and includes directly reconciled paid test orders even before webhook receipt",async()=>{
  const id="cs_test_1234567890123456";
  const paid={id,livemode:false,mode:"payment",currency:"cad",metadata:{environment:"test",product:"brickos",shipping_country:"CA",brick_verified_paid:"1"},amount_subtotal:12000,amount_total:14000,total_details:{amount_shipping:2000},status:"complete",payment_status:"paid"};
  const {accessEnv,accessHeader,accessFetch}=await accessFixture();
@@ -87,7 +87,7 @@ test("owner order list is private and only includes webhook-verified paid test o
  assert.equal((await handleRequest(request({origin:"https://attacker.example"}),{...env,...accessEnv},stripe,accessFetch)).status,403);
  assert.equal((await handleRequest(request({"content-type":"text/plain"}),{...env,...accessEnv},stripe,accessFetch)).status,415);
  assert.equal((await handleRequest(request(),{...env,...accessEnv,ORDER_ACCESS_EMAIL:"other@example.com"},stripe,accessFetch)).status,403);assert.equal(calls,0);
- const response=await handleRequest(request(),{...env,...accessEnv},stripe,accessFetch);assert.equal(response.status,200);assert.equal((await response.json()).orders.length,1);
+ const response=await handleRequest(request(),{...env,...accessEnv},stripe,accessFetch);assert.equal(response.status,200);const result=await response.json();assert.equal(result.orders.length,2);assert.deepEqual(result.orders.map(o=>o.webhookVerified),[true,false]);assert.equal(result.webhookConfigured,false);
 });
 
 test("signed paid webhook updates durable metadata without touching shipping status",async()=>{
@@ -115,7 +115,7 @@ test("order desk is inaccessible on public origins and requires a valid owner Ac
  const {accessEnv,accessHeader,accessFetch}=await accessFixture();
  const headers={"cf-access-jwt-assertion":accessHeader};
  const get=(url,h=headers)=>new Request(url,{headers:h});
- for(const path of ["/order-desk-test.html","/order-desk-test","/order-desk-test.js","/api/checkout-test/admin"]){
+ for(const path of ["/order-desk-test.html","/order-desk-test","/order-desk-test.js","/order-desk.css","/api/checkout-test/admin"]){
   assert.equal((await handleRequest(get(origin+path),{...env,...accessEnv},undefined,accessFetch)).status,404);
   assert.equal((await handleRequest(get("https://brickbase.example.workers.dev"+path),{...env,...accessEnv},undefined,accessFetch)).status,404);
  }
@@ -125,10 +125,12 @@ test("order desk is inaccessible on public origins and requires a valid owner Ac
  assert.equal((await handleRequest(get(ORDER_ORIGIN+"/"),{...env,...accessEnv,ORDER_ACCESS_AUD:"wrong"},undefined,accessFetch)).status,403);
  const bad=accessHeader.split(".");bad[2]=(bad[2][0]==="A"?"B":"A")+bad[2].slice(1);
  assert.equal((await handleRequest(get(ORDER_ORIGIN+"/",{"cf-access-jwt-assertion":bad.join(".")}),{...env,...accessEnv},undefined,accessFetch)).status,403);
- const ok=await handleRequest(get(ORDER_ORIGIN+"/"),{...env,...accessEnv},undefined,accessFetch);assert.equal(ok.status,200);assert.match(await ok.text(),/Order desk/);assert.match(ok.headers.get("cache-control"),/no-store/);
+ const ok=await handleRequest(get(ORDER_ORIGIN+"/"),{...env,...accessEnv},undefined,accessFetch);assert.equal(ok.status,200);assert.match(await ok.text(),/Order management/);assert.match(ok.headers.get("cache-control"),/no-store/);
 });
 
 test("private access failure reports configuration issue without exposing sensitive values",async()=>{
  const response=await handleRequest(new Request(ORDER_ORIGIN+"/"),{...env,ORDER_ACCESS_TEAM_DOMAIN:"https://example.cloudflareaccess.com",ORDER_ACCESS_AUD:"aud"});
- assert.equal(response.status,403);assert.deepEqual(await response.json(),{error:"Access denied",code:"EMAIL_CONFIG",build:"private-order-desk-v9"});
+ assert.equal(response.status,403);assert.deepEqual(await response.json(),{error:"Access denied",code:"EMAIL_CONFIG",build:"private-order-desk-v10"});
 });
+
+test("dashboard serves its private stylesheet only after authenticated access",async()=>{const {accessEnv,accessHeader,accessFetch}=await accessFixture();const url=ORDER_ORIGIN+"/order-desk.css";assert.equal((await handleRequest(new Request(url),{...env,...accessEnv},undefined,accessFetch)).status,403);const response=await handleRequest(new Request(url,{headers:{"cf-access-jwt-assertion":accessHeader}}),{...env,...accessEnv},undefined,accessFetch);assert.equal(response.status,200);assert.match(response.headers.get("content-type"),/text\/css/);assert.match(await response.text(),/\.metrics/);});

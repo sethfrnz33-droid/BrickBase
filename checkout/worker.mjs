@@ -1,5 +1,5 @@
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
-import {deskHtml,deskJs} from "./order-desk-assets.mjs";
+import {deskHtml,deskJs,deskCss} from "./order-desk-assets.mjs";
 // Test checkout only. Never accept live Stripe credentials.
 const PRODUCTS = Object.freeze({
   brickos: { name: "BrickOS Wireless ECU Tuning Adapter", amount: 12000, shipping: [2000,2500,4000,5000] },
@@ -144,10 +144,10 @@ async function orderWebhook(request,env,stripeFetch){
 
 function adminOrder(session){
  const order=orderDetails(session);
- if(!order||order.state!=="paid"||session.metadata.brick_verified_paid!=="1")return null;
+ if(!order||order.state!=="paid")return null;
  const shipping=session.collected_information?.shipping_details||session.shipping_details||{};
  const address=shipping.address||{};
- return {...order,id:session.id,created:session.created,customer:shipping.name||session.customer_details?.name||"",email:session.customer_details?.email||"",address:{line1:address.line1||"",line2:address.line2||"",city:address.city||"",state:address.state||"",postal_code:address.postal_code||"",country:address.country||""},fulfillment:session.metadata.brick_fulfillment||"ready_to_pack",carrier:session.metadata.brick_carrier||"",tracking:session.metadata.brick_tracking||""};
+ return {...order,webhookVerified:session.metadata.brick_verified_paid==="1",id:session.id,created:session.created,customer:shipping.name||session.customer_details?.name||"",email:session.customer_details?.email||"",address:{line1:address.line1||"",line2:address.line2||"",city:address.city||"",state:address.state||"",postal_code:address.postal_code||"",country:address.country||""},fulfillment:["ready_to_pack","packed","shipped"].includes(session.metadata.brick_fulfillment)?session.metadata.brick_fulfillment:"ready_to_pack",carrier:session.metadata.brick_carrier||"",tracking:session.metadata.brick_tracking||""};
 }
 async function adminOrders(request,env,stripeFetch){
  if(request.method!=="POST")return json({error:"Method not allowed"},405);
@@ -163,7 +163,7 @@ async function adminOrders(request,env,stripeFetch){
    if(input.cursor)query.set("starting_after",input.cursor);
    const list=await stripeRead(stripeFetch,key,"checkout/sessions?"+query);
    if(!Array.isArray(list.data))throw Error("list");
-   return json({test:true,orders:list.data.map(adminOrder).filter(Boolean),next:list.has_more&&list.data.length?list.data.at(-1).id:null});
+   return json({test:true,webhookConfigured:typeof env.STRIPE_TEST_WEBHOOK_SECRET==="string"&&env.STRIPE_TEST_WEBHOOK_SECRET.startsWith("whsec_"),orders:list.data.map(adminOrder).filter(Boolean),next:list.has_more&&list.data.length?list.data.at(-1).id:null});
   }
   if(input?.action==="update"){
    if(!validSessionId(input.id)||!["ready_to_pack","packed","shipped"].includes(input.fulfillment)||typeof input.carrier!=="string"||typeof input.tracking!=="string"||input.carrier.length>80||input.tracking.length>120||/[\r\n]/.test(input.carrier+input.tracking))return json({error:"Invalid shipping details"},400);
@@ -181,15 +181,16 @@ async function adminOrders(request,env,stripeFetch){
 
 export async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetch(url,init),accessFetch=(url,init)=>globalThis.fetch(url,init)) {
   const url=new URL(request.url);
-  const deskPath=url.pathname==="/order-desk-test.html"||url.pathname==="/order-desk-test"||url.pathname==="/order-desk-test.js"||url.pathname==="/api/checkout-test/admin";
+  const deskPath=url.pathname==="/order-desk-test.html"||url.pathname==="/order-desk-test"||url.pathname==="/order-desk-test.js"||url.pathname==="/order-desk.css"||url.pathname==="/api/checkout-test/admin";
   if(deskPath||url.origin===ORDER_ORIGIN){
     if(url.origin!==ORDER_ORIGIN)return json({error:"Not found"},404);
     const access=await orderAccessResult(request,env,accessFetch);
-    if(access!=="OK")return json({error:"Access denied",code:access,build:"private-order-desk-v9"},403);
+    if(access!=="OK")return json({error:"Access denied",code:access,build:"private-order-desk-v10"},403);
     if(url.pathname==="/api/checkout-test/admin")return adminOrders(request,env,stripeFetch);
     if(request.method!=="GET"&&request.method!=="HEAD")return json({error:"Method not allowed"},405);
     const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex, nofollow","referrer-policy":"no-referrer","content-security-policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"};
     if(url.pathname==="/"||url.pathname==="/order-desk-test.html"||url.pathname==="/order-desk-test")return new Response(request.method==="HEAD"?null:deskHtml,{headers:{...headers,"content-type":"text/html; charset=utf-8"}});
+    if(url.pathname==="/order-desk.css")return new Response(request.method==="HEAD"?null:deskCss,{headers:{...headers,"content-type":"text/css; charset=utf-8"}});
     if(url.pathname==="/order-desk-test.js")return new Response(request.method==="HEAD"?null:deskJs,{headers:{...headers,"content-type":"text/javascript; charset=utf-8"}});
     if(["/site.css","/guide-theme.css","/brick-products.css","/checkout-test.css"].includes(url.pathname))return env.ASSETS.fetch(request);
     return json({error:"Not found"},404);
@@ -199,7 +200,7 @@ export async function handleRequest(request,env,stripeFetch=(url,init)=>globalTh
   if(url.pathname==="/api/checkout-test/status"&&request.method==="GET") {
     const value=env.STRIPE_TEST_KEY;
     const state=typeof value!=="string"||!value.trim()?"missing":/^rk_test_[A-Za-z0-9]+$/.test(value.trim())?"present":"invalid_format";
-    return json({build:"private-order-desk-v9",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
+    return json({build:"private-order-desk-v10",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
   }
   if(url.pathname==="/api/checkout-test/confirmation")return confirmation(request,env,stripeFetch);
   if(url.pathname==="/api/checkout-test/webhook")return orderWebhook(request,env,stripeFetch);

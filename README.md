@@ -228,3 +228,9 @@ Brick ECU now uses direct navigation to its installation guide, 121-pin pinout, 
 
 ### Product preorder launch
 BrickOS is the primary storefront product at C$120 CAD; Big Brick ECU is also a preorder at C$799 CAD. Official release for both is January 1, 2027; preorders may ship earlier. Email-only support, no telephone or on-call support. Activate each checkout only once its actual physical-product payment URL and seller terms are configured. The pages explicitly state payment is pending. Product photos will be provided later; do not fabricate photos. Verify applicable shipping, taxes, accessories, dispatch date, cancellation/refund and warranty terms before collecting money.
+
+## Private order management
+
+Owner-only Cloudflare Access at https://orders.brickecu.com/. The Worker verifies the signed application JWT and configured owner email for every private route. The test desk reads paid Stripe Checkout Sessions directly on refresh (even if webhook delivery is delayed), shows webhook receipt status, stores fulfillment and tracking in Stripe metadata, and prints test packing slips. Totals cover retrieved pages only. It does not purchase postage, send email, detect refunds/disputes, or accept live payments.
+
+Launch gate: verify test checkout and test webhook delivery; confirm tax treatment, customer terms, actual shipping rates and carrier; configure separate restricted live credentials and signed live webhook; implement and verify live checkout and refund/dispute handling; confirm deployment and perform a controlled end-to-end live payment/refund before enabling public purchases. Never put secret values in GitHub. Test credentials must remain separate. Stripe Dashboard webhook endpoint for test: https://brickecu.com/api/checkout-test/webhook, checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed. Add STRIPE_TEST_WEBHOOK_SECRET to brickbase production runtime as an encrypted secret.
