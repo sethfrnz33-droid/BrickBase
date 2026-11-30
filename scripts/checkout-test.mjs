@@ -84,3 +84,15 @@ test("owner order list is private and only includes webhook-verified paid test o
  assert.equal((await handleRequest(request("Bearer wrong"),{...env,ORDER_TEST_ADMIN_TOKEN:token},stripe)).status,401);assert.equal(calls,0);
  const response=await handleRequest(request("Bearer "+token),{...env,ORDER_TEST_ADMIN_TOKEN:token},stripe);assert.equal(response.status,200);assert.equal((await response.json()).orders.length,1);
 });
+
+test("signed paid webhook updates durable metadata without touching shipping status",async()=>{
+ const id="cs_test_1234567890123456",secret="whsec_mock",now=Math.floor(Date.now()/1000);
+ const session={id,livemode:false,mode:"payment",currency:"cad",metadata:{environment:"test",product:"brickos",shipping_country:"CA",brick_fulfillment:"shipped"},amount_subtotal:12000,amount_total:14000,total_details:{amount_shipping:2000},status:"complete",payment_status:"paid"};
+ const raw=JSON.stringify({type:"checkout.session.completed",livemode:false,data:{object:session}});
+ const enc=new TextEncoder(),key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const signature=Array.from(new Uint8Array(await crypto.subtle.sign("HMAC",key,enc.encode(now+"."+raw))),b=>b.toString(16).padStart(2,"0")).join("");
+ const request=()=>new Request(origin+"/api/checkout-test/webhook",{method:"POST",headers:{"stripe-signature":"t="+now+",v1="+signature},body:raw});
+ let writes=0;
+ const stripe=async(url,init)=>{if(init.method==="GET")return Response.json(session);writes++;assert.equal(init.body.get("metadata[brick_verified_paid]"),"1");assert.equal(init.body.has("metadata[brick_fulfillment]"),false);assert.equal(init.headers["idempotency-key"],"brick-paid-"+id);return Response.json(session);};
+ const response=await handleRequest(request(),{...env,STRIPE_TEST_WEBHOOK_SECRET:secret},stripe);assert.equal(response.status,200);assert.equal(writes,1);
+});
