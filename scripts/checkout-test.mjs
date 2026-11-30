@@ -36,7 +36,7 @@ test("status identifies deployment and binding state without exposing credential
  const request=new Request(origin+"/api/checkout-test/status");
  for(const [value,state] of [[undefined,"missing"],["rk_"+"test_mock","present"],["invalid","invalid_format"]]){
  const response=await handleRequest(request,{...env,STRIPE_TEST_KEY:value,CF_VERSION_METADATA:{id:"mock-version"}});
- assert.deepEqual(await response.json(),{build:"stripe-transport-v4",deployment:"mock-version",testKeyBinding:state,testOnly:true});
+ assert.deepEqual(await response.json(),{build:"order-confirmation-v5",deployment:"mock-version",testKeyBinding:state,testOnly:true});
  }
 });
 
@@ -58,4 +58,20 @@ test("Stripe redirects, non-JSON failures and transport errors are safely distin
  assert.match((await denied.json()).error,/HTTP 403, permission_denied/);
  const transport=await handleRequest(req(body),env,async()=>{throw new TypeError("secret must not be echoed");});
  assert.match((await transport.json()).error,/transport type error/);
+});
+
+test("return page only confirms an actually paid test session and never exposes customer data",async()=>{
+ const id="cs_test_1234567890123456";
+ const session={id,livemode:false,mode:"payment",currency:"cad",metadata:{environment:"test",product:"brickos",shipping_country:"CA"},amount_subtotal:12000,amount_total:14000,total_details:{amount_shipping:2000},status:"complete",payment_status:"paid",customer_details:{email:"private@example.com"}};
+ const request=()=>new Request(origin+"/api/checkout-test/confirmation",{method:"POST",headers:{origin,"content-type":"application/json"},body:JSON.stringify({sessionId:id})});
+ const paid=await handleRequest(request(),env,async()=>Response.json(session));
+ assert.equal(paid.status,200);const value=await paid.json();assert.equal(value.state,"paid");assert.equal(value.total,14000);assert.equal(value.customer_details,undefined);
+ const pending=await handleRequest(request(),env,async()=>Response.json({...session,payment_status:"unpaid"}));assert.equal((await pending.json()).state,"pending");
+ const wrong=await handleRequest(request(),env,async()=>Response.json({...session,livemode:true}));assert.equal(wrong.status,404);
+ assert.match(checkoutParams("brickos","CA",origin).get("success_url"),/session_id=\{CHECKOUT_SESSION_ID\}/);
+});
+test("webhook fails closed without a signing secret or valid signature",async()=>{
+ const request=()=>new Request(origin+"/api/checkout-test/webhook",{method:"POST",body:"{}"});
+ assert.equal((await handleRequest(request(),env)).status,503);
+ assert.equal((await handleRequest(request(),{...env,STRIPE_TEST_WEBHOOK_SECRET:"whsec_mock"})).status,400);
 });

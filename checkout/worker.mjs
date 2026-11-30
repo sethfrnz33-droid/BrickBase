@@ -44,7 +44,7 @@ export function checkoutParams(product,country,origin) {
     "metadata[environment]":"test",
     "metadata[product]":product,
     "metadata[shipping_country]":country,
-    success_url:origin+"/checkout-test.html?result=returned",
+    success_url:origin+"/checkout-test.html?result=returned&session_id={CHECKOUT_SESSION_ID}",
     cancel_url:origin+"/checkout-test.html?result=cancelled"
   });
 }
@@ -65,6 +65,80 @@ async function readSmallJson(request) {
     return JSON.parse(body);
   } finally {reader.releaseLock();}
 }
+
+const validSessionId = id => typeof id==="string" && /^cs_test_[A-Za-z0-9]{8,250}$/.test(id);
+const testKey = env => typeof env.STRIPE_TEST_KEY==="string" && /^rk_test_[A-Za-z0-9]+$/.test(env.STRIPE_TEST_KEY.trim()) ? env.STRIPE_TEST_KEY.trim() : null;
+const stripeHeaders = key => ({authorization:"Bearer "+key,"stripe-version":STRIPE_VERSION});
+function orderDetails(s){
+  if(!s || s.livemode!==false || !validSessionId(s.id) || s.metadata?.environment!=="test" || s.currency!=="cad" || s.mode!=="payment") return null;
+  const q=quote(s.metadata.product,s.metadata.shipping_country);
+  if(!q || !Number.isSafeInteger(s.amount_subtotal) || !Number.isSafeInteger(s.amount_total) || !Number.isSafeInteger(s.total_details?.amount_shipping) || s.amount_subtotal!==q.amount || s.total_details.amount_shipping!==q.shipping || s.amount_total!==q.amount+q.shipping) return null;
+  return {reference:"BE-"+s.id.slice(-12).toUpperCase(),product:q.name,subtotal:s.amount_subtotal,shipping:s.total_details.amount_shipping,total:s.amount_total,currency:s.currency,country:s.metadata.shipping_country,state:s.status==="complete"&&s.payment_status==="paid"?"paid":s.status==="expired"?"expired":s.status==="complete"?"pending":"incomplete",test:true};
+}
+async function stripeRead(stripeFetch,key,path){
+  const response=await stripeFetch("https://api.stripe.com/v1/"+path,{method:"GET",redirect:"manual",headers:stripeHeaders(key),signal:AbortSignal.timeout(15000)});
+  if(!response.ok) throw Error("stripe read");
+  return response.json();
+}
+async function confirmation(request,env,stripeFetch){
+  if(request.method!=="POST") return json({error:"Method not allowed"},405);
+  const origin=new URL(request.url).origin;
+  if(!ORIGINS.has(origin)||request.headers.get("origin")!==origin) return json({error:"Origin not allowed"},403);
+  const key=testKey(env); if(!key) return json({error:"Test checkout verification is not configured."},503);
+  let input;try{input=await readSmallJson(request);}catch{return json({error:"Invalid request"},400);}
+  if(!input||!validSessionId(input.sessionId))return json({error:"Missing or invalid order reference."},400);
+  try{
+    const s=await stripeRead(stripeFetch,key,"checkout/sessions/"+encodeURIComponent(input.sessionId));
+    const order=orderDetails(s);
+    if(!order||s.id!==input.sessionId)return json({error:"Order could not be verified."},404);
+    return json(order);
+  }catch{return json({error:"Unable to verify payment with Stripe. Check again before paying twice."},502);}
+}
+async function signedEvent(request,secret){
+  const header=request.headers.get("stripe-signature")||"";
+  if(!secret||!secret.startsWith("whsec_")||header.length>4096) return null;
+  const parts=header.split(",").map(p=>p.trim().split("="));
+  const times=parts.filter(p=>p[0]==="t");
+  const ts=times[0]?.[1];
+  if(times.length!==1||!/^\d{1,12}$/.test(ts||"")||Math.abs(Date.now()/1000-Number(ts))>300)return null;
+  const raw=await request.text(); if(raw.length>262144)return null;
+  const enc=new TextEncoder();
+  const key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+  const message=enc.encode(ts+"."+raw);
+  let valid=false;
+  for(const p of parts.filter(p=>p[0]==="v1")){
+    if(!/^[a-f0-9]{64}$/i.test(p[1]||""))continue;
+    const sig=Uint8Array.from(p[1].match(/../g),x=>parseInt(x,16));
+    if(await crypto.subtle.verify("HMAC",key,sig,message)){valid=true;break;}
+  }
+  if(!valid)return null;
+  return JSON.parse(raw);
+}
+async function orderWebhook(request,env,stripeFetch){
+  if(request.method!=="POST")return json({error:"Method not allowed"},405);
+  const key=testKey(env),secret=env.STRIPE_TEST_WEBHOOK_SECRET;
+  if(!key||typeof secret!=="string"||!secret.startsWith("whsec_"))return json({error:"Test webhook not configured"},503);
+  let event;try{event=await signedEvent(request,secret);}catch{return json({error:"Invalid signature or payload"},400);}
+  if(!event||event.livemode!==false)return json({error:"Invalid test event"},400);
+  const types=["checkout.session.completed","checkout.session.async_payment_succeeded","checkout.session.async_payment_failed"];
+  if(!types.includes(event.type))return json({received:true});
+  const id=event.data?.object?.id;
+  if(!validSessionId(id)||event.data?.object?.metadata?.environment!=="test")return json({received:true});
+  try{
+    const session=await stripeRead(stripeFetch,key,"checkout/sessions/"+encodeURIComponent(id));
+    const order=orderDetails(session);
+    if(!order||session.id!==id)return json({error:"Order validation failed"},400);
+    // Stripe itself is the durable test order record. Never overwrite a shipping state on retries.
+    if(order.state!=="paid")return json({received:true,state:order.state});
+    const response=await stripeFetch("https://api.stripe.com/v1/checkout/sessions/"+encodeURIComponent(id),{
+      method:"POST",redirect:"manual",headers:{...stripeHeaders(key),"content-type":"application/x-www-form-urlencoded","idempotency-key":"brick-paid-"+id},
+      body:new URLSearchParams({"metadata[brick_verified_paid]":"1","metadata[brick_order_reference]":order.reference}),signal:AbortSignal.timeout(15000)
+    });
+    if(!response.ok)throw Error("stripe write");
+    return json({received:true,state:"paid"});
+  }catch{return json({error:"Order verification unavailable; retry delivery"},502);}
+}
+
 export async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetch(url,init)) {
   const url=new URL(request.url);
   if(!url.pathname.startsWith("/api/checkout-test/")) return env.ASSETS.fetch(request);
@@ -72,8 +146,10 @@ export async function handleRequest(request,env,stripeFetch=(url,init)=>globalTh
   if(url.pathname==="/api/checkout-test/status"&&request.method==="GET") {
     const value=env.STRIPE_TEST_KEY;
     const state=typeof value!=="string"||!value.trim()?"missing":/^rk_test_[A-Za-z0-9]+$/.test(value.trim())?"present":"invalid_format";
-    return json({build:"stripe-transport-v4",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
+    return json({build:"order-confirmation-v5",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
   }
+  if(url.pathname==="/api/checkout-test/confirmation")return confirmation(request,env,stripeFetch);
+  if(url.pathname==="/api/checkout-test/webhook")return orderWebhook(request,env,stripeFetch);
   if(url.pathname!=="/api/checkout-test/session") return json({error:"Not found"},404);
   if(request.method!=="POST") return json({error:"Method not allowed"},405);
   if(!ORIGINS.has(url.origin)||request.headers.get("origin")!==url.origin) return json({error:"Origin not allowed"},403);
