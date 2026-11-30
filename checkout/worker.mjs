@@ -149,9 +149,9 @@ async function signedEvent(request,secret){
 async function orderWebhook(request,env,stripeFetch){
   if(request.method!=="POST")return json({error:"Method not allowed"},405);
   const key=keyFor(env),secret=webhookSecret(env);
-  if(!key||typeof secret!=="string"||!secret.startsWith("whsec_"))return json({error:"Test webhook not configured"},503);
+  if(!key||typeof secret!=="string"||!secret.startsWith("whsec_"))return json({error:live?"Payment webhook not configured":"Test webhook not configured"},503);
   let event;try{event=await signedEvent(request,secret);}catch{return json({error:"Invalid signature or payload"},400);}
-  if(!event||event.livemode!==live)return json({error:"Invalid test event"},400);
+  if(!event||event.livemode!==live)return json({error:live?"Invalid payment event":"Invalid test event"},400);
   const types=["checkout.session.completed","checkout.session.async_payment_succeeded","checkout.session.async_payment_failed"];
   if(!types.includes(event.type))return json({received:true});
   const id=event.data?.object?.id;
@@ -243,14 +243,14 @@ async function adminOrders(request,env,stripeFetch){
   if(input?.action==="review"){
    if(!validSessionId(input.id))return json({error:"Invalid order reference"},400);
    const session=await stripeRead(stripeFetch,key,"checkout/sessions/"+encodeURIComponent(input.id));
-   if(session.id!==input.id||!adminOrder(session))return json({error:"No paid test order"},404);
+   if(session.id!==input.id||!adminOrder(session))return json({error:live?"No paid order":"No paid test order"},404);
    return json({test:!live,review:await paymentReview(session,stripeFetch,key)});
   }
   if(input?.action==="update"){
    if(!validSessionId(input.id)||!["ready_to_pack","packed","shipped"].includes(input.fulfillment)||typeof input.carrier!=="string"||typeof input.tracking!=="string"||input.carrier.length>80||input.tracking.length>120||/[\r\n]/.test(input.carrier+input.tracking))return json({error:"Invalid shipping details"},400);
    if(input.fulfillment==="shipped"&&(!input.carrier.trim()||!input.tracking.trim()))return json({error:"Carrier and tracking number required"},400);
    const session=await stripeRead(stripeFetch,key,"checkout/sessions/"+encodeURIComponent(input.id));
-   if(session.id!==input.id||!adminOrder(session))return json({error:"No verified paid test order"},404);
+   if(session.id!==input.id||!adminOrder(session))return json({error:live?"No verified paid order":"No verified paid test order"},404);
    if(input.fulfillment==="packed"||input.fulfillment==="shipped"){const review=await paymentReview(session,stripeFetch,key);if(review.state!=="clear")return json({error:"Fulfillment blocked: "+review.reason},409);}
    const response=await stripeFetch("https://api.stripe.com/v1/checkout/sessions/"+encodeURIComponent(input.id),{method:"POST",redirect:"manual",headers:{...stripeHeaders(key),"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({"metadata[brick_fulfillment]":input.fulfillment,"metadata[brick_carrier]":input.carrier.trim(),"metadata[brick_tracking]":input.tracking.trim()}),signal:AbortSignal.timeout(15000)});
    if(!response.ok)throw Error("update");
@@ -268,14 +268,14 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
   if(deskPath||url.origin===ORDER_ORIGIN){
     if(url.origin!==ORDER_ORIGIN)return json({error:"Not found"},404);
     const access=await orderAccessResult(request,env,accessFetch);
-    if(access!=="OK")return json({error:"Access denied",code:access,build:"private-order-desk-v19"},403);
+    if(access!=="OK")return json({error:"Access denied",code:access,build:"private-order-desk-v20"},403);
     if(url.pathname===prefix+"/admin")return adminOrders(request,env,stripeFetch);
     if(request.method!=="GET"&&request.method!=="HEAD")return json({error:"Method not allowed"},405);
     const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex, nofollow","referrer-policy":"no-referrer","content-security-policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"};
     if((live?["/","/live"].includes(url.pathname):url.pathname==="/test")||url.pathname==="/order-desk-"+mode+".html"||url.pathname==="/order-desk-"+mode)return new Response(request.method==="HEAD"?null:(live?liveDeskHtml:deskHtml),{headers:{...headers,"content-type":"text/html; charset=utf-8"}});
     if(url.pathname==="/order-desk.css")return new Response(request.method==="HEAD"?null:deskCss,{headers:{...headers,"content-type":"text/css; charset=utf-8"}});
     if(url.pathname==="/order-desk-"+mode+".js")return new Response(request.method==="HEAD"?null:(live?liveDeskJs:deskJs),{headers:{...headers,"content-type":"text/javascript; charset=utf-8"}});
-    if(["/site.css","/guide-theme.css","/brick-products.css","/checkout-test.css"].includes(url.pathname))return env.ASSETS.fetch(request);
+    if(["/site.css","/guide-theme.css","/brick-products.css","/checkout.css"].includes(url.pathname))return env.ASSETS.fetch(request);
     return json({error:"Not found"},404);
   }
   if(!url.pathname.startsWith(prefix+"/")) return env.ASSETS.fetch(request);
@@ -284,7 +284,7 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
     if(live)return json({available:available(env),testOnly:false});
     const value=env.STRIPE_TEST_KEY;
     const state=typeof value!=="string"||!value.trim()?"missing":/^rk_test_[A-Za-z0-9]+$/.test(value.trim())?"present":"invalid_format";
-    return json({build:"private-order-desk-v19",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
+    return json({build:"private-order-desk-v20",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
   }
   if(url.pathname===prefix+"/confirmation")return confirmation(request,env,stripeFetch);
   if(url.pathname===prefix+"/webhook")return orderWebhook(request,env,stripeFetch);
@@ -294,9 +294,9 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
   if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||"")) return json({error:"JSON required"},415);
   if(live&&!available(env))return json({error:"Online orders are not open yet."},503);
   const rawKey=live?env.STRIPE_LIVE_KEY:env.STRIPE_TEST_KEY;
-  if(typeof rawKey!=="string"||!rawKey.trim()) return json({error:"STRIPE_TEST_KEY binding missing or empty in the active Worker deployment. No payment created."},503);
+  if(typeof rawKey!=="string"||!rawKey.trim()) return json({error:live?"Live payment configuration missing. No payment created.":"STRIPE_TEST_KEY binding missing or empty in the active Worker deployment. No payment created."},503);
   const key=rawKey.trim();
-  if(!(live?/^rk_live_[A-Za-z0-9]+$/:/^rk_test_[A-Za-z0-9]+$/).test(key)) return json({error:"STRIPE_TEST_KEY binding exists but is not a valid restricted test key format. No payment created."},503);
+  if(!(live?/^rk_live_[A-Za-z0-9]+$/:/^rk_test_[A-Za-z0-9]+$/).test(key)) return json({error:live?"Live payment configuration invalid. No payment created.":"STRIPE_TEST_KEY binding exists but is not a valid restricted test key format. No payment created."},503);
   let input;
   try {input=await readSmallJson(request);} catch {return json({error:"Invalid request"},400);}
   if(!input||Array.isArray(input)||typeof input!=="object"||Object.keys(input).sort().join(",")!=="country,product,requestId") return json({error:"Invalid request fields"},400);
@@ -334,4 +334,10 @@ const testCheckout=makeCheckout(false),liveCheckout=makeCheckout(true);
 export const checkoutParams=testCheckout.checkoutParams;
 export const liveCheckoutParams=liveCheckout.checkoutParams;
 export async function handleRequest(request,env,stripeFetch,accessFetch){const url=new URL(request.url),path=url.pathname;const live=(url.origin===ORDER_ORIGIN&&path==="/")||path.startsWith('/api/checkout-live/')||['/live','/order-desk-live','/order-desk-live.html','/order-desk-live.js'].includes(path);return (live?liveCheckout:testCheckout).handleRequest(request,env,stripeFetch,accessFetch);}
-export default {fetch(request,env){return handleRequest(request,env);}};
+// Production entry point never dispatches to test checkout or test order management.
+export async function productionRequest(request,env,stripeFetch,accessFetch){
+ const path=new URL(request.url).pathname;
+ if(/^\/api\/checkout-test(?:\/|$)/i.test(path)||/^\/checkout-test(?:[./]|$)/i.test(path)||/^\/order-desk-test(?:[./]|$)/i.test(path)||/^\/test(?:\/|$)/i.test(path))return json({error:"Not found"},404);
+ return liveCheckout.handleRequest(request,env,stripeFetch,accessFetch);
+}
+export default {fetch(request,env){return productionRequest(request,env);}};

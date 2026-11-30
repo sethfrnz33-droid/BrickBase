@@ -1,6 +1,6 @@
 "use strict";
 (async function(){
- const form=document.querySelector("#test-checkout"),product=document.querySelector("#test-product"),country=document.querySelector("#test-country"),total=document.querySelector("#test-total"),status=document.querySelector("#test-status"),submit=document.querySelector("#test-submit");
+ const form=document.querySelector("#checkout-form"),product=document.querySelector("#checkout-product"),country=document.querySelector("#checkout-country"),total=document.querySelector("#checkout-total"),status=document.querySelector("#checkout-status"),submit=document.querySelector("#checkout-submit");
  const money=new Intl.NumberFormat("en-CA",{style:"currency",currency:"CAD",currencyDisplay:"code"});
  const names=new Intl.DisplayNames(["en"],{type:"region"});
  let data,requestId=null,busy=false;
@@ -13,7 +13,7 @@
   async function verify(){
    retry.hidden=true;details.hidden=true;heading.textContent="Verifying your payment";message.textContent="Checking your order with Stripe.";
    try{
-    if(!sessionId)throw Error("This older checkout link has no order reference. Check the Stripe test dashboard before paying again.");
+    if(!sessionId)throw Error("This checkout link has no order reference. Contact Brick ECU before paying again.");
     const response=await fetch("/api/checkout-live/confirmation",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({sessionId}),cache:"no-store"});
     const order=await response.json();if(!response.ok||order.test!==false)throw Error(order.error||"Payment could not be verified.");
     heading.textContent=order.state==="paid"?"Thank you for your order!":order.state==="pending"?"Payment pending":"Payment not completed";
