@@ -37,7 +37,7 @@ test("status identifies deployment and binding state without exposing credential
  const request=new Request(origin+"/api/checkout-test/status");
  for(const [value,state] of [[undefined,"missing"],["rk_"+"test_mock","present"],["invalid","invalid_format"]]){
  const response=await handleRequest(request,{...env,STRIPE_TEST_KEY:value,CF_VERSION_METADATA:{id:"mock-version"}});
- assert.deepEqual(await response.json(),{build:"private-order-desk-v7",deployment:"mock-version",testKeyBinding:state,testOnly:true});
+ assert.deepEqual(await response.json(),{build:"private-order-desk-v8",deployment:"mock-version",testKeyBinding:state,testOnly:true});
  }
 });
 
@@ -81,10 +81,11 @@ test("owner order list is private and only includes webhook-verified paid test o
  const id="cs_test_1234567890123456",token="x".repeat(40);
  const paid={id,livemode:false,mode:"payment",currency:"cad",metadata:{environment:"test",product:"brickos",shipping_country:"CA",brick_verified_paid:"1"},amount_subtotal:12000,amount_total:14000,total_details:{amount_shipping:2000},status:"complete",payment_status:"paid"};
  const {accessEnv,accessHeader,accessFetch}=await accessFixture();
- const request=(auth)=>new Request(ORDER_ORIGIN+"/api/checkout-test/admin",{method:"POST",headers:{origin:ORDER_ORIGIN,authorization:auth,"cf-access-jwt-assertion":accessHeader,"content-type":"application/json"},body:JSON.stringify({action:"list"})});
+ const request=(auth)=>new Request(ORDER_ORIGIN+"/api/checkout-test/admin",{method:"POST",headers:{origin:ORDER_ORIGIN,"x-brick-admin-token":auth,"cf-access-jwt-assertion":accessHeader,"content-type":"application/json"},body:JSON.stringify({action:"list"})});
  let calls=0;const stripe=async()=>{calls++;return Response.json({data:[paid,{...paid,payment_status:"unpaid"},{...paid,metadata:{...paid.metadata,brick_verified_paid:""}}],has_more:false});};
- assert.equal((await handleRequest(request("Bearer wrong"),{...env,...accessEnv,ORDER_TEST_ADMIN_TOKEN:token},stripe,accessFetch)).status,401);assert.equal(calls,0);
- const response=await handleRequest(request("Bearer "+token),{...env,...accessEnv,ORDER_TEST_ADMIN_TOKEN:token},stripe,accessFetch);assert.equal(response.status,200);assert.equal((await response.json()).orders.length,1);
+ const missing=await handleRequest(request(token),{...env,...accessEnv},stripe,accessFetch);assert.equal(missing.status,401);assert.equal((await missing.json()).code,"ADMIN_SECRET_MISSING");
+ const denied=await handleRequest(request("y".repeat(40)),{...env,...accessEnv,ORDER_TEST_ADMIN_TOKEN:token},stripe,accessFetch);assert.equal(denied.status,401);assert.equal((await denied.json()).code,"ADMIN_TOKEN_MISMATCH");assert.equal(calls,0);
+ const response=await handleRequest(request(token),{...env,...accessEnv,ORDER_TEST_ADMIN_TOKEN:token},stripe,accessFetch);assert.equal(response.status,200);assert.equal((await response.json()).orders.length,1);
 });
 
 test("signed paid webhook updates durable metadata without touching shipping status",async()=>{
@@ -127,5 +128,5 @@ test("order desk is inaccessible on public origins and requires a valid owner Ac
 
 test("private access failure reports configuration issue without exposing sensitive values",async()=>{
  const response=await handleRequest(new Request(ORDER_ORIGIN+"/"),{...env,ORDER_ACCESS_TEAM_DOMAIN:"https://example.cloudflareaccess.com",ORDER_ACCESS_AUD:"aud"});
- assert.equal(response.status,403);assert.deepEqual(await response.json(),{error:"Access denied",code:"EMAIL_CONFIG",build:"private-order-desk-v7"});
+ assert.equal(response.status,403);assert.deepEqual(await response.json(),{error:"Access denied",code:"EMAIL_CONFIG",build:"private-order-desk-v8"});
 });

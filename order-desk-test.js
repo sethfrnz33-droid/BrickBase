@@ -3,7 +3,7 @@
  const $=id=>document.getElementById(id),login=$("order-login"),input=$("order-token"),status=$("order-status"),queue=$("order-queue"),list=$("order-list"),more=$("order-more");let token="",cursor=null,generation=0;
  const money=new Intl.NumberFormat("en-CA",{style:"currency",currency:"CAD"});
  const elem=(tag,value)=>{const x=document.createElement(tag);if(value!==undefined)x.textContent=value;return x;};
- async function api(body){const response=await fetch("/api/checkout-test/admin",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+token},body:JSON.stringify(body),cache:"no-store"});const data=await response.json();if(!response.ok||data.test!==true)throw Error(data.error||"Order service unavailable");return data;}
+ async function api(body){const response=await fetch("/api/checkout-test/admin",{method:"POST",headers:{"content-type":"application/json","x-brick-admin-token":token},body:JSON.stringify(body),cache:"no-store"});const data=await response.json();if(!response.ok||data.test!==true)throw Error((data.error||"Order service unavailable")+(data.code?" ("+data.code+")":""));return data;}
  function lock(){generation++;token="";input.value="";queue.hidden=true;list.replaceChildren();login.hidden=false;status.textContent="Locked.";}
  function render(order){
   const card=elem("article");card.className="order-desk-card";card.append(elem("h2",order.reference+" — "+order.product),elem("p",money.format(order.total/100)+" · "+order.fulfillment.replaceAll("_"," ")),elem("p",order.customer+" · "+order.email));

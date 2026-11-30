@@ -142,14 +142,17 @@ async function orderWebhook(request,env,stripeFetch){
 }
 
 
-async function authorizedAdmin(request,env){
+async function adminAccessResult(request,env){
  const expected=env.ORDER_TEST_ADMIN_TOKEN;
- const actual=request.headers.get("authorization")||"";
- if(typeof expected!=="string"||expected.length<32||expected.length>256||actual.length>300)return false;
+ const actual=request.headers.get("x-brick-admin-token")||"";
+ if(typeof expected!=="string"||!expected)return "ADMIN_SECRET_MISSING";
+ if(expected.length<32||expected.length>256||!/^[!-~]+$/.test(expected))return "ADMIN_SECRET_FORMAT";
+ if(!actual)return "ADMIN_TOKEN_MISSING";
+ if(actual.length<32||actual.length>256||!/^[!-~]+$/.test(actual))return "ADMIN_TOKEN_FORMAT";
  const enc=new TextEncoder();
  const a=new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(actual)));
- const b=new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode("Bearer "+expected)));
- let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];return diff===0;
+ const b=new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(expected)));
+ let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];return diff===0?"OK":"ADMIN_TOKEN_MISMATCH";
 }
 function adminOrder(session){
  const order=orderDetails(session);
@@ -162,7 +165,8 @@ async function adminOrders(request,env,stripeFetch){
  if(request.method!=="POST")return json({error:"Method not allowed"},405);
  const origin=new URL(request.url).origin;
  if(origin!==ORDER_ORIGIN||request.headers.get("origin")!==origin)return json({error:"Origin not allowed"},403);
- if(!await authorizedAdmin(request,env))return json({error:"Order dashboard access denied or not configured"},401);
+ const admin=await adminAccessResult(request,env);
+ if(admin!=="OK")return json({error:"Order dashboard access denied",code:admin},401);
  const key=testKey(env);if(!key)return json({error:"Test key missing"},503);
  let input;try{input=await readSmallJson(request);}catch{return json({error:"Invalid request"},400);}
  try{
@@ -194,7 +198,7 @@ export async function handleRequest(request,env,stripeFetch=(url,init)=>globalTh
   if(deskPath||url.origin===ORDER_ORIGIN){
     if(url.origin!==ORDER_ORIGIN)return json({error:"Not found"},404);
     const access=await orderAccessResult(request,env,accessFetch);
-    if(access!=="OK")return json({error:"Access denied",code:access,build:"private-order-desk-v7"},403);
+    if(access!=="OK")return json({error:"Access denied",code:access,build:"private-order-desk-v8"},403);
     if(url.pathname==="/api/checkout-test/admin")return adminOrders(request,env,stripeFetch);
     if(request.method!=="GET"&&request.method!=="HEAD")return json({error:"Method not allowed"},405);
     const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex, nofollow","referrer-policy":"no-referrer","content-security-policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"};
@@ -208,7 +212,7 @@ export async function handleRequest(request,env,stripeFetch=(url,init)=>globalTh
   if(url.pathname==="/api/checkout-test/status"&&request.method==="GET") {
     const value=env.STRIPE_TEST_KEY;
     const state=typeof value!=="string"||!value.trim()?"missing":/^rk_test_[A-Za-z0-9]+$/.test(value.trim())?"present":"invalid_format";
-    return json({build:"private-order-desk-v7",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
+    return json({build:"private-order-desk-v8",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
   }
   if(url.pathname==="/api/checkout-test/confirmation")return confirmation(request,env,stripeFetch);
   if(url.pathname==="/api/checkout-test/webhook")return orderWebhook(request,env,stripeFetch);
