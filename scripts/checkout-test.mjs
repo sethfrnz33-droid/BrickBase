@@ -37,7 +37,7 @@ test("status identifies deployment and binding state without exposing credential
  const request=new Request(origin+"/api/checkout-test/status");
  for(const [value,state] of [[undefined,"missing"],["rk_"+"test_mock","present"],["invalid","invalid_format"]]){
  const response=await handleRequest(request,{...env,STRIPE_TEST_KEY:value,CF_VERSION_METADATA:{id:"mock-version"}});
- assert.deepEqual(await response.json(),{build:"private-order-desk-v17",deployment:"mock-version",testKeyBinding:state,testOnly:true});
+ assert.deepEqual(await response.json(),{build:"private-order-desk-v18",deployment:"mock-version",testKeyBinding:state,testOnly:true});
  }
 });
 
@@ -131,7 +131,7 @@ test("order desk is inaccessible on public origins and requires a valid owner Ac
 
 test("private access failure reports configuration issue without exposing sensitive values",async()=>{
  const response=await handleRequest(new Request(ORDER_ORIGIN+"/"),{...env,ORDER_ACCESS_TEAM_DOMAIN:"https://example.cloudflareaccess.com",ORDER_ACCESS_AUD:"aud"});
- assert.equal(response.status,403);assert.deepEqual(await response.json(),{error:"Access denied",code:"EMAIL_CONFIG",build:"private-order-desk-v17"});
+ assert.equal(response.status,403);assert.deepEqual(await response.json(),{error:"Access denied",code:"EMAIL_CONFIG",build:"private-order-desk-v18"});
 });
 
 test("dashboard serves its private stylesheet only after authenticated access",async()=>{const {accessEnv,accessHeader,accessFetch}=await accessFixture();const url=ORDER_ORIGIN+"/order-desk.css";assert.equal((await handleRequest(new Request(url),{...env,...accessEnv},undefined,accessFetch)).status,403);const response=await handleRequest(new Request(url,{headers:{"cf-access-jwt-assertion":accessHeader}}),{...env,...accessEnv},undefined,accessFetch);assert.equal(response.status,200);assert.match(response.headers.get("content-type"),/text\/css/);assert.match(await response.text(),/\.metrics/);});
@@ -157,3 +157,5 @@ test("paid confirmation email includes checkout total and uses order recipient, 
 
 test("Gmail authorization diagnostics expose only safe codes and never tokens or provider error descriptions",async()=>{const cfg={GMAIL_CLIENT_ID:" client ",GMAIL_CLIENT_SECRET:" secret ",GMAIL_REFRESH_TOKEN:" refresh "};const failure=await gmailHealth(cfg,async(url,init)=>{assert.equal(init.body.get("refresh_token"),"refresh");return Response.json({error:"invalid_grant",error_description:"secret hidden"},{status:400});});assert.deepEqual(failure,{state:"retryable",diagnostic:{stage:"oauth",status:400,code:"invalid_grant"}});assert.deepEqual(await gmailHealth(cfg,async()=>Response.json({access_token:"secret",scope:"https://www.googleapis.com/auth/gmail.send"})),{state:"authorized"});assert.equal((await gmailHealth(cfg,async()=>Response.json({access_token:"secret",scope:"openid"}))).diagnostic.code,"invalid_scope");});
 test("main private order desk is live and sandbox is separately routed",async()=>{const {accessEnv,accessHeader,accessFetch}=await accessFixture();const req=path=>new Request(ORDER_ORIGIN+path,{headers:{"cf-access-jwt-assertion":accessHeader}});const live=await handleRequest(req("/"),{...env,...accessEnv},undefined,accessFetch);assert.match(await live.text(),/order-desk-live\.js/);const sandbox=await handleRequest(req("/test"),{...env,...accessEnv},undefined,accessFetch);assert.match(await sandbox.text(),/order-desk-test\.js/);});
+
+test("Gmail requests work without fetch_redirect_error compatibility flag and never follow redirects",async()=>{const cfg={GMAIL_CLIENT_ID:"client",GMAIL_CLIENT_SECRET:"secret",GMAIL_REFRESH_TOKEN:"refresh"};const order={test:true,state:"paid",currency:"cad",subtotal:12000,shipping:2000,tax:0,total:14000,reference:"BE-TEST",product:"BrickOS",email:"customer@example.com"};let requests=0;const legacyFetch=async(url,init)=>{assert.equal(init.redirect,"manual");requests++;return url.includes("oauth2.googleapis.com")?Response.json({access_token:"mocktoken"}):Response.json({id:"message"});};assert.deepEqual(await sendConfirmationEmail(order,cfg,legacyFetch),{accepted:true,id:"message"});assert.equal(requests,2);requests=0;await assert.rejects(sendConfirmationEmail(order,cfg,async(url,init)=>{assert.equal(init.redirect,"manual");requests++;return new Response(null,{status:302,headers:{Location:"https://example.com/"}});}),e=>e.safeRetry===true);assert.equal(requests,1);requests=0;await assert.rejects(sendConfirmationEmail(order,cfg,async(url,init)=>{assert.equal(init.redirect,"manual");requests++;return url.includes("oauth2.googleapis.com")?Response.json({access_token:"mocktoken"}):new Response(null,{status:302,headers:{Location:"https://example.com/"}});}));assert.equal(requests,2);});
