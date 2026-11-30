@@ -16,5 +16,21 @@
     "ORDER_ACCESS_TEAM_DOMAIN": "https://shrill-wood-0a01.cloudflareaccess.com",
     "ORDER_ACCESS_EMAIL": "sethfrnz33@gmail.com",
     "LIVE_CHECKOUT_ENABLED": "false"
-  }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SHIPPING_NOTIFICATIONS",
+        "class_name": "ShippingNotification"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "shipping-notification-v1",
+      "new_sqlite_classes": [
+        "ShippingNotification"
+      ]
+    }
+  ]
 }
