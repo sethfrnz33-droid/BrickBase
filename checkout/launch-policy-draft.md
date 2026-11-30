@@ -8,3 +8,5 @@ Confirmed support email: brickecu@gmail.com. Confirm legal seller name, mailing 
 - Confirmed refunds: full refund for cancellations before dispatch to the original payment method; approve post-delivery return period, return shipping responsibility, defective-product and warranty terms. Mandatory consumer protections override store policy; avoid unapproved restrictions.
 - Privacy: explain Stripe payment processing, shipping data shared with carriers, order data retention and contact for requests. Publish actual privacy policy before collecting live orders.
 - Checkout: publish approved terms and refund/privacy policy, configure Stripe terms link and receipts, and verify customer consent and accessible contract/receipt details.
+
+Shipping preparation: owner identified Summerland post office near Nesters as drop-off; V0H 1Z0 is the provisional rating origin, not an approved return address. Both packed product measurements remain unknown. Do not estimate by guessing.

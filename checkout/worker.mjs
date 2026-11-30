@@ -5,7 +5,21 @@ function makeCheckout(live){
 const mode=live?"live":"test", prefix="/api/checkout-"+mode, page="/checkout-"+mode+".html";
 const liveKey=env=>typeof env.STRIPE_LIVE_KEY==="string"&&/^rk_live_[A-Za-z0-9]+$/.test(env.STRIPE_LIVE_KEY.trim())?env.STRIPE_LIVE_KEY.trim():null;
 const webhookSecret=env=>live?env.STRIPE_LIVE_WEBHOOK_SECRET:env.STRIPE_TEST_WEBHOOK_SECRET;
-const allowedCountries=env=>new Set(typeof env.LIVE_ALLOWED_COUNTRIES==="string"?env.LIVE_ALLOWED_COUNTRIES.split(",").map(x=>x.trim().toUpperCase()).filter(x=>REGIONS.some(r=>r.codes.includes(x))):[]);
+const approvedRates=env=>{
+ try{
+  if(typeof env.LIVE_SHIPPING_RATES_JSON!=="string"||env.LIVE_SHIPPING_RATES_JSON.length>20000)return {};
+  const raw=JSON.parse(env.LIVE_SHIPPING_RATES_JSON);
+  if(!raw||Array.isArray(raw)||typeof raw!=="object")return {};
+  const out=Object.create(null);
+  for(const [country,rates] of Object.entries(raw)){
+   if(!/^[A-Z]{2}$/.test(country)||!rates||typeof rates!=="object"||Array.isArray(rates))continue;
+   if(!Object.keys(PRODUCTS).every(p=>Number.isSafeInteger(rates[p])&&rates[p]>0&&rates[p]<=1000000))continue;
+   out[country]=Object.fromEntries(Object.keys(PRODUCTS).map(p=>[p,rates[p]]));
+  }
+  return out;
+ }catch{return {};}
+};
+const allowedCountries=env=>{const rates=approvedRates(env);return new Set(typeof env.LIVE_ALLOWED_COUNTRIES==="string"?env.LIVE_ALLOWED_COUNTRIES.split(",").map(x=>x.trim().toUpperCase()).filter(x=>Object.hasOwn(rates,x)):[]);};
 function launchChecks(env){return {enabled:env.LIVE_CHECKOUT_ENABLED==="true",restrictedKey:!!liveKey(env),webhook:typeof env.STRIPE_LIVE_WEBHOOK_SECRET==="string"&&env.STRIPE_LIVE_WEBHOOK_SECRET.startsWith("whsec_"),webhookVerified:env.LIVE_WEBHOOK_VERIFIED==="true",taxMode:["stripe_tax","no_collection_confirmed"].includes(env.LIVE_TAX_MODE),termsApproved:env.LIVE_TERMS_APPROVED==="true",countries:allowedCountries(env).size>0,shippingRates:env.LIVE_SHIPPING_RATES_VERIFIED==="true",rateLimitReady:env.LIVE_RATE_LIMIT_READY==="true"};}
 const available=env=>Object.values(launchChecks(env)).every(Boolean);
 const PRODUCTS = Object.freeze({
@@ -22,8 +36,9 @@ const ORIGINS = new Set(["https://brickecu.com","https://www.brickecu.com"]);
 const STRIPE_VERSION = "2026-11-18.endive";
 const JSON_HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex"};
 const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
-function quote(product,country) {
+function quote(product,country,env={}) {
   if(typeof product!=="string"||!Object.hasOwn(PRODUCTS,product)||typeof country!=="string") return null;
+  if(live){const rates=approvedRates(env);if(!allowedCountries(env).has(country)||!Object.hasOwn(rates,country))return null;const p=PRODUCTS[product];return {name:p.name,amount:p.amount,shipping:rates[country][product],region:country};}
   const index=REGIONS.findIndex(r=>r.codes.includes(country));
   if(index<0) return null;
   const p=PRODUCTS[product];
@@ -31,10 +46,10 @@ function quote(product,country) {
 }
 function options(env) {
   return {test:!live,...(live?{available:available(env)}:{}),products:Object.entries(PRODUCTS).map(([id,p])=>({id,name:p.name,amount:p.amount})),
-    regions:REGIONS.map((r,index)=>({label:r.label,codes:live?r.codes.filter(c=>allowedCountries(env).has(c)):r.codes,shipping:Object.fromEntries(Object.entries(PRODUCTS).map(([id,p])=>[id,p.shipping[index]]))}))};
+    regions:live?[...allowedCountries(env)].sort().map(country=>({label:country,codes:[country],shipping:approvedRates(env)[country]})):REGIONS.map((r,index)=>({label:r.label,codes:r.codes,shipping:Object.fromEntries(Object.entries(PRODUCTS).map(([id,p])=>[id,p.shipping[index]]))}))};
 }
 function checkoutParams(product,country,origin,env={}) {
-  const q=quote(product,country);
+  const q=quote(product,country,env);
   if(!q||!ORIGINS.has(origin)||(live&&(!available(env)||!allowedCountries(env).has(country)))) return null;
   const params=new URLSearchParams({
     mode:"payment",
@@ -82,7 +97,9 @@ const keyFor = env => live?liveKey(env): typeof env.STRIPE_TEST_KEY==="string" &
 const stripeHeaders = key => ({authorization:"Bearer "+key,"stripe-version":STRIPE_VERSION});
 function orderDetails(s){
   if(!s || s.livemode!==live || !validSessionId(s.id) || s.metadata?.environment!==mode || s.currency!=="cad" || s.mode!=="payment") return null;
-  const q=quote(s.metadata.product,s.metadata.shipping_country);if(!q)return null;
+  const product=s.metadata.product,country=s.metadata.shipping_country;
+  if(typeof product!=="string"||!Object.hasOwn(PRODUCTS,product)||typeof country!=="string"||!/^[A-Z]{2}$/.test(country))return null;
+  const q=live?{name:PRODUCTS[product].name,amount:0,shipping:0}:quote(product,country);if(!q)return null;
   let amount=q.amount,shipping=q.shipping,tax=0;
   if(live){if(s.metadata.brick_checkout_version!=="1"||!/^\d{1,8}$/.test(s.metadata.brick_subtotal||"")||!/^\d{1,8}$/.test(s.metadata.brick_shipping||"")||!["stripe_tax","no_collection_confirmed"].includes(s.metadata.brick_tax_mode))return null;amount=Number(s.metadata.brick_subtotal);shipping=Number(s.metadata.brick_shipping);tax=s.total_details?.amount_tax;if(amount<=0||!Number.isSafeInteger(tax)||tax<0||s.total_details?.amount_discount!==0)return null;if(s.metadata.brick_tax_mode==="no_collection_confirmed"&&(tax!==0||s.automatic_tax?.enabled!==false))return null;if(s.metadata.brick_tax_mode==="stripe_tax"&&(s.automatic_tax?.enabled!==true||(s.status==="complete"&&s.automatic_tax?.status!=="complete")))return null;if(s.status==="complete"&&s.payment_status==="paid"){const address=(s.collected_information?.shipping_details||s.shipping_details)?.address;if(address?.country!==s.metadata.shipping_country||!address.line1||!s.customer_details?.email||s.consent?.terms_of_service!=="accepted")return null;}}
   if(!Number.isSafeInteger(s.amount_subtotal)||!Number.isSafeInteger(s.amount_total)||!Number.isSafeInteger(s.total_details?.amount_shipping)||s.amount_subtotal!==amount||s.total_details.amount_shipping!==shipping||s.amount_total!==amount+shipping+tax)return null;
@@ -214,7 +231,7 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
   if(deskPath||url.origin===ORDER_ORIGIN){
     if(url.origin!==ORDER_ORIGIN)return json({error:"Not found"},404);
     const access=await orderAccessResult(request,env,accessFetch);
-    if(access!=="OK")return json({error:"Access denied",code:access,build:"private-order-desk-v12"},403);
+    if(access!=="OK")return json({error:"Access denied",code:access,build:"private-order-desk-v13"},403);
     if(url.pathname===prefix+"/admin")return adminOrders(request,env,stripeFetch);
     if(request.method!=="GET"&&request.method!=="HEAD")return json({error:"Method not allowed"},405);
     const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex, nofollow","referrer-policy":"no-referrer","content-security-policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"};
@@ -230,7 +247,7 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
     if(live)return json({available:available(env),testOnly:false});
     const value=env.STRIPE_TEST_KEY;
     const state=typeof value!=="string"||!value.trim()?"missing":/^rk_test_[A-Za-z0-9]+$/.test(value.trim())?"present":"invalid_format";
-    return json({build:"private-order-desk-v12",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
+    return json({build:"private-order-desk-v13",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
   }
   if(url.pathname===prefix+"/confirmation")return confirmation(request,env,stripeFetch);
   if(url.pathname===prefix+"/webhook")return orderWebhook(request,env,stripeFetch);
