@@ -1,3 +1,4 @@
+import {gmailConfigured,sendTestShippingEmail} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs,deskCss,liveDeskHtml,liveDeskJs} from "./order-desk-assets.mjs";
 // Separate test and live credentials, APIs, webhooks and dashboards. Live creation fails closed.
@@ -193,6 +194,7 @@ async function adminOrders(request,env,stripeFetch){
  if(origin!==ORDER_ORIGIN||request.headers.get("origin")!==origin)return json({error:"Origin not allowed"},403);
  if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||""))return json({error:"JSON required"},415);
  let input;try{input=await readSmallJson(request);}catch{return json({error:"Invalid request"},400);}
+ if(!live&&input?.action==="gmail_status")return json({test:true,configured:gmailConfigured(env)});
  if(live&&input?.action==="preflight")return json({test:false,checks:launchChecks(env),available:available(env)});
  const key=keyFor(env);if(!key)return json({error:live?"Live key missing":"Test key missing"},503);
  try{
@@ -203,6 +205,14 @@ async function adminOrders(request,env,stripeFetch){
    const list=await stripeRead(stripeFetch,key,"checkout/sessions?"+query);
    if(!Array.isArray(list.data))throw Error("list");
    return json({test:!live,webhookConfigured:typeof webhookSecret(env)==="string"&&webhookSecret(env).startsWith("whsec_"),orders:list.data.map(adminOrder).filter(Boolean),next:list.has_more&&list.data.length?list.data.at(-1).id:null});
+  }
+  if(!live&&input?.action==="test_shipping_email"){
+   if(!gmailConfigured(env))return json({error:"Gmail is not configured."},503);
+   if(!validSessionId(input.id))return json({error:"Invalid order reference"},400);
+   const session=await stripeRead(stripeFetch,key,"checkout/sessions/"+encodeURIComponent(input.id));
+   const order=adminOrder(session);
+   if(session.id!==input.id||!order||order.fulfillment!=="shipped"||!order.carrier||!order.tracking)return json({error:"A shipped test order with tracking is required"},409);
+   try{await sendTestShippingEmail(order,env);return json({test:true,accepted:true});}catch{return json({error:"Gmail send failed or outcome uncertain. Check Sent mail and Gmail authorization before retrying."},502);}
   }
   if(input?.action==="review"){
    if(!validSessionId(input.id))return json({error:"Invalid order reference"},400);
@@ -231,7 +241,7 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
   if(deskPath||url.origin===ORDER_ORIGIN){
     if(url.origin!==ORDER_ORIGIN)return json({error:"Not found"},404);
     const access=await orderAccessResult(request,env,accessFetch);
-    if(access!=="OK")return json({error:"Access denied",code:access,build:"private-order-desk-v13"},403);
+    if(access!=="OK")return json({error:"Access denied",code:access,build:"private-order-desk-v14"},403);
     if(url.pathname===prefix+"/admin")return adminOrders(request,env,stripeFetch);
     if(request.method!=="GET"&&request.method!=="HEAD")return json({error:"Method not allowed"},405);
     const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex, nofollow","referrer-policy":"no-referrer","content-security-policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"};
@@ -247,7 +257,7 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
     if(live)return json({available:available(env),testOnly:false});
     const value=env.STRIPE_TEST_KEY;
     const state=typeof value!=="string"||!value.trim()?"missing":/^rk_test_[A-Za-z0-9]+$/.test(value.trim())?"present":"invalid_format";
-    return json({build:"private-order-desk-v13",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
+    return json({build:"private-order-desk-v14",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
   }
   if(url.pathname===prefix+"/confirmation")return confirmation(request,env,stripeFetch);
   if(url.pathname===prefix+"/webhook")return orderWebhook(request,env,stripeFetch);
