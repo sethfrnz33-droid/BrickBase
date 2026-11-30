@@ -12,7 +12,7 @@ test("all eight rates, fixed CAD, destination locked",()=>{
  assert.equal(checkoutParams("brickos","JP",origin),null);assert.equal(checkoutParams("__proto__","CA",origin),null);assert.equal(checkoutParams("brickos","CA","https://attacker.example"),null);
 });
 test("test session checks server-side and redirects only to Stripe",async()=>{
- let calls=0;const stripe=async(url,init)=>{calls++;assert.equal(url,"https://api.stripe.com/v1/checkout/sessions");assert.equal(init.body.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"),"4500");return Response.json({id:"cs_test_example",livemode:false,url:"https://checkout.stripe.com/c/pay/cs_test_example"});};
+ let calls=0;const stripe=async(url,init)=>{calls++;assert.equal(url,"https://api.stripe.com/v1/checkout/sessions");assert.equal(init.redirect,"manual");assert.equal(init.body.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"),"4500");return Response.json({id:"cs_test_example",livemode:false,url:"https://checkout.stripe.com/c/pay/cs_test_example"});};
  const body={product:"bigbrick",country:"US",requestId};
  assert.equal((await handleRequest(req({...body,amount:1}),env,stripe)).status,400);
  assert.equal((await handleRequest(req(body,{origin:"https://attacker.example"}),env,stripe)).status,403);
@@ -36,7 +36,7 @@ test("status identifies deployment and binding state without exposing credential
  const request=new Request(origin+"/api/checkout-test/status");
  for(const [value,state] of [[undefined,"missing"],["rk_"+"test_mock","present"],["invalid","invalid_format"]]){
  const response=await handleRequest(request,{...env,STRIPE_TEST_KEY:value,CF_VERSION_METADATA:{id:"mock-version"}});
- assert.deepEqual(await response.json(),{build:"binding-check-v3",deployment:"mock-version",testKeyBinding:state,testOnly:true});
+ assert.deepEqual(await response.json(),{build:"stripe-transport-v4",deployment:"mock-version",testKeyBinding:state,testOnly:true});
  }
 });
 
@@ -45,4 +45,17 @@ test("production checkout is limited to the canonical Brick ECU domains",()=>{
  assert.ok(checkoutParams("brickos","CA","https://brickecu.com"));
  assert.ok(checkoutParams("brickos","CA","https://www.brickecu.com"));
  assert.equal(checkoutParams("brickos","CA","https://brick-ecu.sethfrnz33.workers.dev"),null);
+});
+
+
+test("Stripe redirects, non-JSON failures and transport errors are safely distinguished",async()=>{
+ const body={product:"brickos",country:"CA",requestId};
+ const redirect=await handleRequest(req(body),env,async()=>new Response(null,{status:302,headers:{location:"https://attacker.example"}}));
+ assert.equal(redirect.status,502);assert.match((await redirect.json()).error,/unexpected redirect/);
+ const nonJson=await handleRequest(req(body),env,async()=>new Response("bad gateway",{status:502}));
+ assert.match((await nonJson.json()).error,/non-JSON/);
+ const denied=await handleRequest(req(body),env,async()=>Response.json({error:{code:"permission_denied",message:"secret must not be echoed"}},{status:403}));
+ assert.match((await denied.json()).error,/HTTP 403, permission_denied/);
+ const transport=await handleRequest(req(body),env,async()=>{throw new TypeError("secret must not be echoed");});
+ assert.match((await transport.json()).error,/transport type error/);
 });
