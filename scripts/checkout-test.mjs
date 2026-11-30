@@ -39,3 +39,10 @@ test("status identifies deployment and binding state without exposing credential
  assert.deepEqual(await response.json(),{build:"binding-check-v3",deployment:"mock-version",testKeyBinding:state,testOnly:true});
  }
 });
+
+
+test("production checkout is limited to the canonical Brick ECU domains",()=>{
+ assert.ok(checkoutParams("brickos","CA","https://brickecu.com"));
+ assert.ok(checkoutParams("brickos","CA","https://www.brickecu.com"));
+ assert.equal(checkoutParams("brickos","CA","https://brick-ecu.sethfrnz33.workers.dev"),null);
+});
