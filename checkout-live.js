@@ -32,7 +32,8 @@
  try {
   const response=await fetch("/api/checkout-live/options",{cache:"no-store"});if(!response.ok)throw Error();data=await response.json();if(data.test!==false)throw Error();if(!data.available){status.textContent="Online orders are not open yet.";return;}
   for(const p of data.products)product.add(new Option(p.name,p.id));
-  for(const r of data.regions){const group=document.createElement("optgroup");group.label=r.label;for(const code of r.codes.slice().sort((a,b)=>names.of(a).localeCompare(names.of(b))))group.append(new Option(names.of(code),code));country.append(group);}
+  const requested=new URL(location.href).searchParams.get("product");if(data.products.some(p=>p.id===requested))product.value=requested;
+  for(const r of data.regions){if(!r.codes.length)continue;const group=document.createElement("optgroup");group.label=r.label;for(const code of r.codes.slice().sort((a,b)=>names.of(a).localeCompare(names.of(b))))group.append(new Option(names.of(code),code));country.append(group);}
   product.disabled=country.disabled=false;update();
  }catch{status.textContent="Checkout is temporarily unavailable.";return;}
  product.addEventListener("change",update);country.addEventListener("change",update);

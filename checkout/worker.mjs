@@ -56,7 +56,7 @@ function checkoutParams(product,country,origin,env={}) {
     success_url:origin+page+"?result=returned&session_id={CHECKOUT_SESSION_ID}",
     cancel_url:origin+page+"?result=cancelled"
   });
-  if(live){params.set("consent_collection[terms_of_service]","required");params.set("metadata[brick_checkout_version]","1");params.set("metadata[brick_subtotal]",String(q.amount));params.set("metadata[brick_shipping]",String(q.shipping));params.set("metadata[brick_tax_mode]",env.LIVE_TAX_MODE);params.set("payment_method_types[0]","card");if(env.LIVE_TAX_MODE==="stripe_tax"){params.set("line_items[0][price_data][tax_behavior]","exclusive");params.set("shipping_options[0][shipping_rate_data][tax_behavior]","exclusive");}}
+  if(live){params.delete("integration_identifier");params.set("consent_collection[terms_of_service]","required");params.set("metadata[brick_checkout_version]","1");params.set("metadata[brick_subtotal]",String(q.amount));params.set("metadata[brick_shipping]",String(q.shipping));params.set("metadata[brick_tax_mode]",env.LIVE_TAX_MODE);params.set("payment_method_types[0]","card");if(env.LIVE_TAX_MODE==="stripe_tax"){params.set("line_items[0][price_data][tax_behavior]","exclusive");params.set("shipping_options[0][shipping_rate_data][tax_behavior]","exclusive");}}
   return params;
 }
 async function readSmallJson(request) {
@@ -247,7 +247,7 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
   try {input=await readSmallJson(request);} catch {return json({error:"Invalid request"},400);}
   if(!input||Array.isArray(input)||typeof input!=="object"||Object.keys(input).sort().join(",")!=="country,product,requestId") return json({error:"Invalid request fields"},400);
   if(typeof input.requestId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.requestId)) return json({error:"Invalid request ID"},400);
-  const params=checkoutParams(input.product,input.country,url.origin);
+  const params=checkoutParams(input.product,input.country,url.origin,env);
   if(!params) return json({error:"Unsupported product or destination; other destinations require an individual quote."},400);
   try {
     const response=await stripeFetch("https://api.stripe.com/v1/checkout/sessions",{

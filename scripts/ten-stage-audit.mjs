@@ -7,6 +7,7 @@ const root=path.resolve(import.meta.dirname,'..');
 const read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const guide=read('docs/engine-setup.html');
 const home=read('index.html');
+const product=read('products/big-brick.html');
 const software=read('docs/software.html');
 const map=read('docs/BRICKOS_TEN_STAGE_ALIGNMENT.md');
 const expected=[
@@ -33,7 +34,7 @@ test((guide.match(/<details class="wire-breakdown"/g)||[]).length===17,'Existing
 test(guide.includes('11 analog-voltage inputs (AV1–AV11)'),'AV11 data removed from installation guidance');
 test(guide.includes('Completing a stage doesn\'t prove')||guide.includes("Completing a stage doesn't prove"),'Missing calibration-validation caveat');
 test(!/HP Academy|High Performance Academy|HPA|practical standalone tuning/i.test(guide),'Public website must not reproduce or market third-party course');
-test(home.includes('engine-setup.html#brick-ten-tour'),'Homepage does not promote 10-stage guide');
+test(home.includes('/products/big-brick.html')&&product.includes('engine-setup.html#brick-ten-tour'),'Storefront product navigation does not link the 10-stage guide');
 test(software.includes('engine-setup.html#brick-ten-tour'),'Software page does not link 10-stage guide');
 test(map.includes('original Brick ECU')&&map.includes('node identifiers and chapter order'),'Original-language policy missing from crosswalk');
 if(errors.length){
