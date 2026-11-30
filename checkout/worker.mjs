@@ -9,7 +9,7 @@ const REGIONS = [
   { label: "Europe / UK", codes: "AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE GB IS LI NO CH".split(" ") },
   { label: "Australia / New Zealand", codes: ["AU","NZ"] }
 ];
-const ORIGINS = new Set(["https://brickecu.com","https://www.brickecu.com","https://brick-ecu.sethfrnz33.workers.dev"]);
+const ORIGINS = new Set(["https://brickecu.com","https://www.brickecu.com"]);
 const STRIPE_VERSION = "2026-11-18.endive";
 const JSON_HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex"};
 const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
