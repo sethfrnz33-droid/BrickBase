@@ -1,4 +1,4 @@
-import {ORDER_ORIGIN,verifyOrderAccess} from "./order-access.mjs";
+import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs} from "./order-desk-assets.mjs";
 // Test checkout only. Never accept live Stripe credentials.
 const PRODUCTS = Object.freeze({
@@ -193,7 +193,8 @@ export async function handleRequest(request,env,stripeFetch=(url,init)=>globalTh
   const deskPath=url.pathname==="/order-desk-test.html"||url.pathname==="/order-desk-test"||url.pathname==="/order-desk-test.js"||url.pathname==="/api/checkout-test/admin";
   if(deskPath||url.origin===ORDER_ORIGIN){
     if(url.origin!==ORDER_ORIGIN)return json({error:"Not found"},404);
-    if(!await verifyOrderAccess(request,env,accessFetch))return json({error:"Access denied"},403);
+    const access=await orderAccessResult(request,env,accessFetch);
+    if(access!=="OK")return json({error:"Access denied",code:access,build:"private-order-desk-v7"},403);
     if(url.pathname==="/api/checkout-test/admin")return adminOrders(request,env,stripeFetch);
     if(request.method!=="GET"&&request.method!=="HEAD")return json({error:"Method not allowed"},405);
     const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex, nofollow","referrer-policy":"no-referrer","content-security-policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"};
@@ -207,7 +208,7 @@ export async function handleRequest(request,env,stripeFetch=(url,init)=>globalTh
   if(url.pathname==="/api/checkout-test/status"&&request.method==="GET") {
     const value=env.STRIPE_TEST_KEY;
     const state=typeof value!=="string"||!value.trim()?"missing":/^rk_test_[A-Za-z0-9]+$/.test(value.trim())?"present":"invalid_format";
-    return json({build:"private-order-desk-v6",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
+    return json({build:"private-order-desk-v7",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
   }
   if(url.pathname==="/api/checkout-test/confirmation")return confirmation(request,env,stripeFetch);
   if(url.pathname==="/api/checkout-test/webhook")return orderWebhook(request,env,stripeFetch);

@@ -37,7 +37,7 @@ test("status identifies deployment and binding state without exposing credential
  const request=new Request(origin+"/api/checkout-test/status");
  for(const [value,state] of [[undefined,"missing"],["rk_"+"test_mock","present"],["invalid","invalid_format"]]){
  const response=await handleRequest(request,{...env,STRIPE_TEST_KEY:value,CF_VERSION_METADATA:{id:"mock-version"}});
- assert.deepEqual(await response.json(),{build:"private-order-desk-v6",deployment:"mock-version",testKeyBinding:state,testOnly:true});
+ assert.deepEqual(await response.json(),{build:"private-order-desk-v7",deployment:"mock-version",testKeyBinding:state,testOnly:true});
  }
 });
 
@@ -123,4 +123,9 @@ test("order desk is inaccessible on public origins and requires a valid owner Ac
  const bad=accessHeader.split(".");bad[2]=(bad[2][0]==="A"?"B":"A")+bad[2].slice(1);
  assert.equal((await handleRequest(get(ORDER_ORIGIN+"/",{"cf-access-jwt-assertion":bad.join(".")}),{...env,...accessEnv},undefined,accessFetch)).status,403);
  const ok=await handleRequest(get(ORDER_ORIGIN+"/"),{...env,...accessEnv},undefined,accessFetch);assert.equal(ok.status,200);assert.match(await ok.text(),/Order desk/);assert.match(ok.headers.get("cache-control"),/no-store/);
+});
+
+test("private access failure reports configuration issue without exposing sensitive values",async()=>{
+ const response=await handleRequest(new Request(ORDER_ORIGIN+"/"),{...env,ORDER_ACCESS_TEAM_DOMAIN:"https://example.cloudflareaccess.com",ORDER_ACCESS_AUD:"aud"});
+ assert.equal(response.status,403);assert.deepEqual(await response.json(),{error:"Access denied",code:"EMAIL_CONFIG",build:"private-order-desk-v7"});
 });
