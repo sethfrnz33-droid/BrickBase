@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {handleRequest,checkoutParams} from "../checkout/worker.mjs";
+import {ORDER_ORIGIN} from "../checkout/order-access.mjs";
 const origin="https://brickecu.com";
 const requestId="12345678-1234-4123-8123-123456789abc";
 const env={STRIPE_TEST_KEY:"rk_"+"test_mock",ASSETS:{fetch:()=>new Response("asset")}};
@@ -36,7 +37,7 @@ test("status identifies deployment and binding state without exposing credential
  const request=new Request(origin+"/api/checkout-test/status");
  for(const [value,state] of [[undefined,"missing"],["rk_"+"test_mock","present"],["invalid","invalid_format"]]){
  const response=await handleRequest(request,{...env,STRIPE_TEST_KEY:value,CF_VERSION_METADATA:{id:"mock-version"}});
- assert.deepEqual(await response.json(),{build:"order-confirmation-v5",deployment:"mock-version",testKeyBinding:state,testOnly:true});
+ assert.deepEqual(await response.json(),{build:"private-order-desk-v6",deployment:"mock-version",testKeyBinding:state,testOnly:true});
  }
 });
 
@@ -79,10 +80,11 @@ test("webhook fails closed without a signing secret or valid signature",async()=
 test("owner order list is private and only includes webhook-verified paid test orders",async()=>{
  const id="cs_test_1234567890123456",token="x".repeat(40);
  const paid={id,livemode:false,mode:"payment",currency:"cad",metadata:{environment:"test",product:"brickos",shipping_country:"CA",brick_verified_paid:"1"},amount_subtotal:12000,amount_total:14000,total_details:{amount_shipping:2000},status:"complete",payment_status:"paid"};
- const request=(auth)=>new Request(origin+"/api/checkout-test/admin",{method:"POST",headers:{origin,authorization:auth,"content-type":"application/json"},body:JSON.stringify({action:"list"})});
+ const {accessEnv,accessHeader,accessFetch}=await accessFixture();
+ const request=(auth)=>new Request(ORDER_ORIGIN+"/api/checkout-test/admin",{method:"POST",headers:{origin:ORDER_ORIGIN,authorization:auth,"cf-access-jwt-assertion":accessHeader,"content-type":"application/json"},body:JSON.stringify({action:"list"})});
  let calls=0;const stripe=async()=>{calls++;return Response.json({data:[paid,{...paid,payment_status:"unpaid"},{...paid,metadata:{...paid.metadata,brick_verified_paid:""}}],has_more:false});};
- assert.equal((await handleRequest(request("Bearer wrong"),{...env,ORDER_TEST_ADMIN_TOKEN:token},stripe)).status,401);assert.equal(calls,0);
- const response=await handleRequest(request("Bearer "+token),{...env,ORDER_TEST_ADMIN_TOKEN:token},stripe);assert.equal(response.status,200);assert.equal((await response.json()).orders.length,1);
+ assert.equal((await handleRequest(request("Bearer wrong"),{...env,...accessEnv,ORDER_TEST_ADMIN_TOKEN:token},stripe,accessFetch)).status,401);assert.equal(calls,0);
+ const response=await handleRequest(request("Bearer "+token),{...env,...accessEnv,ORDER_TEST_ADMIN_TOKEN:token},stripe,accessFetch);assert.equal(response.status,200);assert.equal((await response.json()).orders.length,1);
 });
 
 test("signed paid webhook updates durable metadata without touching shipping status",async()=>{
@@ -95,4 +97,30 @@ test("signed paid webhook updates durable metadata without touching shipping sta
  let writes=0;
  const stripe=async(url,init)=>{if(init.method==="GET")return Response.json(session);writes++;assert.equal(init.body.get("metadata[brick_verified_paid]"),"1");assert.equal(init.body.has("metadata[brick_fulfillment]"),false);assert.equal(init.headers["idempotency-key"],"brick-paid-"+id);return Response.json(session);};
  const response=await handleRequest(request(),{...env,STRIPE_TEST_WEBHOOK_SECRET:secret},stripe);assert.equal(response.status,200);assert.equal(writes,1);
+});
+
+async function accessFixture(){
+ const key=await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["sign","verify"]);
+ const jwk=await crypto.subtle.exportKey("jwk",key.publicKey);jwk.kid="test-kid";jwk.alg="RS256";
+ const accessEnv={ORDER_ACCESS_TEAM_DOMAIN:"https://example.cloudflareaccess.com",ORDER_ACCESS_AUD:"test-audience",ORDER_ACCESS_EMAIL:"owner@example.com"};
+ const b64=value=>Buffer.from(value).toString("base64url");
+ const body=b64(JSON.stringify({alg:"RS256",kid:"test-kid"}))+"."+b64(JSON.stringify({iss:accessEnv.ORDER_ACCESS_TEAM_DOMAIN,aud:[accessEnv.ORDER_ACCESS_AUD],email:accessEnv.ORDER_ACCESS_EMAIL,type:"app",exp:Math.floor(Date.now()/1000)+300}));
+ const signature=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",key.privateKey,new TextEncoder().encode(body));
+ return {accessEnv,accessHeader:body+"."+b64(signature),accessFetch:async()=>Response.json({keys:[jwk]})};
+}
+test("order desk is inaccessible on public origins and requires a valid owner Access JWT",async()=>{
+ const {accessEnv,accessHeader,accessFetch}=await accessFixture();
+ const headers={"cf-access-jwt-assertion":accessHeader};
+ const get=(url,h=headers)=>new Request(url,{headers:h});
+ for(const path of ["/order-desk-test.html","/order-desk-test","/order-desk-test.js","/api/checkout-test/admin"]){
+  assert.equal((await handleRequest(get(origin+path),{...env,...accessEnv},undefined,accessFetch)).status,404);
+  assert.equal((await handleRequest(get("https://brickbase.example.workers.dev"+path),{...env,...accessEnv},undefined,accessFetch)).status,404);
+ }
+ assert.equal((await handleRequest(get(ORDER_ORIGIN+"/",{}),{...env,...accessEnv},undefined,accessFetch)).status,403);
+ assert.equal((await handleRequest(get(ORDER_ORIGIN+"/"),env,undefined,accessFetch)).status,403);
+ assert.equal((await handleRequest(get(ORDER_ORIGIN+"/"),{...env,...accessEnv,ORDER_ACCESS_EMAIL:"other@example.com"},undefined,accessFetch)).status,403);
+ assert.equal((await handleRequest(get(ORDER_ORIGIN+"/"),{...env,...accessEnv,ORDER_ACCESS_AUD:"wrong"},undefined,accessFetch)).status,403);
+ const bad=accessHeader.split(".");bad[2]=(bad[2][0]==="A"?"B":"A")+bad[2].slice(1);
+ assert.equal((await handleRequest(get(ORDER_ORIGIN+"/",{"cf-access-jwt-assertion":bad.join(".")}),{...env,...accessEnv},undefined,accessFetch)).status,403);
+ const ok=await handleRequest(get(ORDER_ORIGIN+"/"),{...env,...accessEnv},undefined,accessFetch);assert.equal(ok.status,200);assert.match(await ok.text(),/Order desk/);assert.match(ok.headers.get("cache-control"),/no-store/);
 });

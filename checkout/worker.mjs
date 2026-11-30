@@ -1,3 +1,5 @@
+import {ORDER_ORIGIN,verifyOrderAccess} from "./order-access.mjs";
+import {deskHtml,deskJs} from "./order-desk-assets.mjs";
 // Test checkout only. Never accept live Stripe credentials.
 const PRODUCTS = Object.freeze({
   brickos: { name: "BrickOS Wireless ECU Tuning Adapter", amount: 12000, shipping: [2000,2500,4000,5000] },
@@ -159,7 +161,7 @@ function adminOrder(session){
 async function adminOrders(request,env,stripeFetch){
  if(request.method!=="POST")return json({error:"Method not allowed"},405);
  const origin=new URL(request.url).origin;
- if(!ORIGINS.has(origin)||request.headers.get("origin")!==origin)return json({error:"Origin not allowed"},403);
+ if(origin!==ORDER_ORIGIN||request.headers.get("origin")!==origin)return json({error:"Origin not allowed"},403);
  if(!await authorizedAdmin(request,env))return json({error:"Order dashboard access denied or not configured"},401);
  const key=testKey(env);if(!key)return json({error:"Test key missing"},503);
  let input;try{input=await readSmallJson(request);}catch{return json({error:"Invalid request"},400);}
@@ -186,17 +188,28 @@ async function adminOrders(request,env,stripeFetch){
  }catch{return json({error:"Stripe order service unavailable. Check permissions and try again."},502);}
 }
 
-export async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetch(url,init)) {
+export async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetch(url,init),accessFetch=(url,init)=>globalThis.fetch(url,init)) {
   const url=new URL(request.url);
+  const deskPath=url.pathname==="/order-desk-test.html"||url.pathname==="/order-desk-test"||url.pathname==="/order-desk-test.js"||url.pathname==="/api/checkout-test/admin";
+  if(deskPath||url.origin===ORDER_ORIGIN){
+    if(url.origin!==ORDER_ORIGIN)return json({error:"Not found"},404);
+    if(!await verifyOrderAccess(request,env,accessFetch))return json({error:"Access denied"},403);
+    if(url.pathname==="/api/checkout-test/admin")return adminOrders(request,env,stripeFetch);
+    if(request.method!=="GET"&&request.method!=="HEAD")return json({error:"Method not allowed"},405);
+    const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex, nofollow","referrer-policy":"no-referrer","content-security-policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"};
+    if(url.pathname==="/"||url.pathname==="/order-desk-test.html"||url.pathname==="/order-desk-test")return new Response(request.method==="HEAD"?null:deskHtml,{headers:{...headers,"content-type":"text/html; charset=utf-8"}});
+    if(url.pathname==="/order-desk-test.js")return new Response(request.method==="HEAD"?null:deskJs,{headers:{...headers,"content-type":"text/javascript; charset=utf-8"}});
+    if(["/site.css","/guide-theme.css","/brick-products.css","/checkout-test.css"].includes(url.pathname))return env.ASSETS.fetch(request);
+    return json({error:"Not found"},404);
+  }
   if(!url.pathname.startsWith("/api/checkout-test/")) return env.ASSETS.fetch(request);
   if(url.pathname==="/api/checkout-test/options"&&request.method==="GET") return json(options());
   if(url.pathname==="/api/checkout-test/status"&&request.method==="GET") {
     const value=env.STRIPE_TEST_KEY;
     const state=typeof value!=="string"||!value.trim()?"missing":/^rk_test_[A-Za-z0-9]+$/.test(value.trim())?"present":"invalid_format";
-    return json({build:"order-confirmation-v5",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
+    return json({build:"private-order-desk-v6",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
   }
   if(url.pathname==="/api/checkout-test/confirmation")return confirmation(request,env,stripeFetch);
-  if(url.pathname==="/api/checkout-test/admin")return adminOrders(request,env,stripeFetch);
   if(url.pathname==="/api/checkout-test/webhook")return orderWebhook(request,env,stripeFetch);
   if(url.pathname!=="/api/checkout-test/session") return json({error:"Not found"},404);
   if(request.method!=="POST") return json({error:"Method not allowed"},405);
