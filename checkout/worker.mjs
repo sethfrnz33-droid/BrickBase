@@ -1,4 +1,4 @@
-import {gmailConfigured,notifyShipping,notifyConfirmation} from "./gmail-notifications.mjs";
+import {gmailConfigured,gmailHealth,notifyShipping,notifyConfirmation,notificationStatus} from "./gmail-notifications.mjs";
 export {ShippingNotification} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs,deskCss,liveDeskHtml,liveDeskJs} from "./order-desk-assets.mjs";
@@ -198,9 +198,9 @@ async function adminOrders(request,env,stripeFetch){
  if(origin!==ORDER_ORIGIN||request.headers.get("origin")!==origin)return json({error:"Origin not allowed"},403);
  if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||""))return json({error:"JSON required"},415);
  let input;try{input=await readSmallJson(request);}catch{return json({error:"Invalid request"},400);}
- if(input?.action==="gmail_status")return json({test:!live,configured:gmailConfigured(env)&&!!env.SHIPPING_NOTIFICATIONS});
+ if(input?.action==="gmail_status")return json({test:!live,configured:gmailConfigured(env)&&!!env.SHIPPING_NOTIFICATIONS,storage:!!env.SHIPPING_NOTIFICATIONS,health:await gmailHealth(env)});
  if(live&&input?.action==="preflight")return json({test:false,checks:launchChecks(env),available:available(env)});
- const key=keyFor(env);if(!key)return json({error:live?"Live key missing":"Test key missing"},503);
+ const key=keyFor(env);if(!key)return json({error:live?"Live Stripe is not connected yet. No live orders can be retrieved.":"Test key missing"},503);
  try{
   if(input?.action==="list"){
    if(input.cursor&&!validSessionId(input.cursor))return json({error:"Invalid cursor"},400);
@@ -209,6 +209,12 @@ async function adminOrders(request,env,stripeFetch){
    const list=await stripeRead(stripeFetch,key,"checkout/sessions?"+query);
    if(!Array.isArray(list.data))throw Error("list");
    return json({test:!live,webhookConfigured:typeof webhookSecret(env)==="string"&&webhookSecret(env).startsWith("whsec_"),orders:list.data.map(adminOrder).filter(Boolean),next:list.has_more&&list.data.length?list.data.at(-1).id:null});
+  }
+  if(input?.action==="notification_status"){
+   if(!validSessionId(input.id))return json({error:"Invalid order reference"},400);
+   const session=await stripeRead(stripeFetch,key,"checkout/sessions/"+encodeURIComponent(input.id));
+   if(session.id!==input.id||!adminOrder(session))return json({error:"No paid order"},404);
+   return json({test:!live,notifications:await notificationStatus(input.id,env)});
   }
   if(input?.action==="confirmation_email"){
    if(!validSessionId(input.id))return json({error:"Invalid order reference"},400);
@@ -250,15 +256,15 @@ async function adminOrders(request,env,stripeFetch){
 
 async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetch(url,init),accessFetch=(url,init)=>globalThis.fetch(url,init)) {
   const url=new URL(request.url);
-  const deskPath=url.pathname==="/order-desk-"+mode+".html"||url.pathname==="/order-desk-"+mode||url.pathname==="/order-desk-"+mode+".js"||url.pathname==="/order-desk.css"||url.pathname===prefix+"/admin"||url.pathname==="/live";
+  const deskPath=url.pathname==="/order-desk-"+mode+".html"||url.pathname==="/order-desk-"+mode||url.pathname==="/order-desk-"+mode+".js"||url.pathname==="/order-desk.css"||url.pathname===prefix+"/admin"||url.pathname==="/live"||url.pathname==="/test";
   if(deskPath||url.origin===ORDER_ORIGIN){
     if(url.origin!==ORDER_ORIGIN)return json({error:"Not found"},404);
     const access=await orderAccessResult(request,env,accessFetch);
-    if(access!=="OK")return json({error:"Access denied",code:access,build:"private-order-desk-v16"},403);
+    if(access!=="OK")return json({error:"Access denied",code:access,build:"private-order-desk-v17"},403);
     if(url.pathname===prefix+"/admin")return adminOrders(request,env,stripeFetch);
     if(request.method!=="GET"&&request.method!=="HEAD")return json({error:"Method not allowed"},405);
     const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex, nofollow","referrer-policy":"no-referrer","content-security-policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"};
-    if(url.pathname===(live?"/live":"/")||url.pathname==="/order-desk-"+mode+".html"||url.pathname==="/order-desk-"+mode)return new Response(request.method==="HEAD"?null:(live?liveDeskHtml:deskHtml),{headers:{...headers,"content-type":"text/html; charset=utf-8"}});
+    if((live?["/","/live"].includes(url.pathname):url.pathname==="/test")||url.pathname==="/order-desk-"+mode+".html"||url.pathname==="/order-desk-"+mode)return new Response(request.method==="HEAD"?null:(live?liveDeskHtml:deskHtml),{headers:{...headers,"content-type":"text/html; charset=utf-8"}});
     if(url.pathname==="/order-desk.css")return new Response(request.method==="HEAD"?null:deskCss,{headers:{...headers,"content-type":"text/css; charset=utf-8"}});
     if(url.pathname==="/order-desk-"+mode+".js")return new Response(request.method==="HEAD"?null:(live?liveDeskJs:deskJs),{headers:{...headers,"content-type":"text/javascript; charset=utf-8"}});
     if(["/site.css","/guide-theme.css","/brick-products.css","/checkout-test.css"].includes(url.pathname))return env.ASSETS.fetch(request);
@@ -270,7 +276,7 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
     if(live)return json({available:available(env),testOnly:false});
     const value=env.STRIPE_TEST_KEY;
     const state=typeof value!=="string"||!value.trim()?"missing":/^rk_test_[A-Za-z0-9]+$/.test(value.trim())?"present":"invalid_format";
-    return json({build:"private-order-desk-v16",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
+    return json({build:"private-order-desk-v17",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
   }
   if(url.pathname===prefix+"/confirmation")return confirmation(request,env,stripeFetch);
   if(url.pathname===prefix+"/webhook")return orderWebhook(request,env,stripeFetch);
@@ -319,5 +325,5 @@ return {handleRequest,checkoutParams};
 const testCheckout=makeCheckout(false),liveCheckout=makeCheckout(true);
 export const checkoutParams=testCheckout.checkoutParams;
 export const liveCheckoutParams=liveCheckout.checkoutParams;
-export async function handleRequest(request,env,stripeFetch,accessFetch){const path=new URL(request.url).pathname;const live=path.startsWith('/api/checkout-live/')||['/live','/order-desk-live','/order-desk-live.html','/order-desk-live.js'].includes(path);return (live?liveCheckout:testCheckout).handleRequest(request,env,stripeFetch,accessFetch);}
+export async function handleRequest(request,env,stripeFetch,accessFetch){const url=new URL(request.url),path=url.pathname;const live=(url.origin===ORDER_ORIGIN&&path==="/")||path.startsWith('/api/checkout-live/')||['/live','/order-desk-live','/order-desk-live.html','/order-desk-live.js'].includes(path);return (live?liveCheckout:testCheckout).handleRequest(request,env,stripeFetch,accessFetch);}
 export default {fetch(request,env){return handleRequest(request,env);}};
