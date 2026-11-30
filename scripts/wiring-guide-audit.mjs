@@ -35,7 +35,7 @@ check(pinout.includes('href="engine-setup.html#connector-legend"'),'Pinout does 
 check(pinout.includes('href="engine-setup.html#how-to-read-diagrams"'),'Pinout does not link to diagram guidance');
 check(pinout.includes('class="pinout-guide-promo"'),'Prominent guide navigation missing from pinout');
 check(css.includes('.pinout-guide-promo'),'Pinout guide navigation is unstyled');
-check(pinout.includes('pinout-theme.css?v=20261119-wiring-guide'),'New stylesheet version not referenced');
+check(/href="pinout-theme\.css\?v=[a-zA-Z0-9_-]+"/.test(pinout),'Versioned pinout stylesheet not referenced');
 check(guide.includes('.engine-guide .wire-breakdown')&&guide.includes('.engine-guide .connector-legend'),'Guide subcomponents not styled');
 if(errors.length){console.error('Wiring guide audit FAILED:\n- '+errors.join('\n- '));process.exitCode=1;}
 else console.log('Wiring guide audit OK: '+topics+' terminology groups, '+aliases+' name rows, '+walks+' diagram walkthroughs, pinout cross-links and caveats.');

@@ -37,7 +37,7 @@ test("status identifies deployment and binding state without exposing credential
  const request=new Request(origin+"/api/checkout-test/status");
  for(const [value,state] of [[undefined,"missing"],["rk_"+"test_mock","present"],["invalid","invalid_format"]]){
  const response=await handleRequest(request,{...env,STRIPE_TEST_KEY:value,CF_VERSION_METADATA:{id:"mock-version"}});
- assert.deepEqual(await response.json(),{build:"private-order-desk-v10",deployment:"mock-version",testKeyBinding:state,testOnly:true});
+ assert.deepEqual(await response.json(),{build:"private-order-desk-v11",deployment:"mock-version",testKeyBinding:state,testOnly:true});
  }
 });
 
@@ -130,7 +130,14 @@ test("order desk is inaccessible on public origins and requires a valid owner Ac
 
 test("private access failure reports configuration issue without exposing sensitive values",async()=>{
  const response=await handleRequest(new Request(ORDER_ORIGIN+"/"),{...env,ORDER_ACCESS_TEAM_DOMAIN:"https://example.cloudflareaccess.com",ORDER_ACCESS_AUD:"aud"});
- assert.equal(response.status,403);assert.deepEqual(await response.json(),{error:"Access denied",code:"EMAIL_CONFIG",build:"private-order-desk-v10"});
+ assert.equal(response.status,403);assert.deepEqual(await response.json(),{error:"Access denied",code:"EMAIL_CONFIG",build:"private-order-desk-v11"});
 });
 
 test("dashboard serves its private stylesheet only after authenticated access",async()=>{const {accessEnv,accessHeader,accessFetch}=await accessFixture();const url=ORDER_ORIGIN+"/order-desk.css";assert.equal((await handleRequest(new Request(url),{...env,...accessEnv},undefined,accessFetch)).status,403);const response=await handleRequest(new Request(url,{headers:{"cf-access-jwt-assertion":accessHeader}}),{...env,...accessEnv},undefined,accessFetch);assert.equal(response.status,200);assert.match(response.headers.get("content-type"),/text\/css/);assert.match(await response.text(),/\.metrics/);});
+
+test("fulfillment refuses refunds and disputes and verifies the charge before updating",async()=>{
+ const id="cs_test_1234567890123456",pi="pi_mock123";const session={id,livemode:false,mode:"payment",currency:"cad",metadata:{environment:"test",product:"brickos",shipping_country:"CA"},amount_subtotal:12000,amount_total:14000,total_details:{amount_shipping:2000},status:"complete",payment_status:"paid",payment_intent:pi};
+ const {accessEnv,accessHeader,accessFetch}=await accessFixture();
+ const request=()=>new Request(ORDER_ORIGIN+"/api/checkout-test/admin",{method:"POST",headers:{origin:ORDER_ORIGIN,"content-type":"application/json","cf-access-jwt-assertion":accessHeader},body:JSON.stringify({action:"update",id,fulfillment:"shipped",carrier:"Canada Post",tracking:"TEST123"})});
+ for(const extra of [{amount_refunded:1},{disputed:true},{paid:false},{}]){let writes=0;const stripe=async(url,init)=>{if(init.method==="POST"){writes++;return Response.json({...session,metadata:{...session.metadata,brick_fulfillment:"shipped"}});}if(url.includes("payment_intents/"))return Response.json({id:pi,livemode:false,status:"succeeded",currency:"cad",amount_received:14000,latest_charge:{livemode:false,payment_intent:pi,currency:"cad",amount:14000,paid:true,captured:true,refunded:false,amount_refunded:0,disputed:false,...extra}});return Response.json(session);};const response=await handleRequest(request(),{...env,...accessEnv},stripe,accessFetch);assert.equal(response.status,Object.keys(extra).length?409:200);assert.equal(writes,Object.keys(extra).length?0:1);}
+});

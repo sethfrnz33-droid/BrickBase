@@ -29,5 +29,14 @@ jobs:
       - name: Verify engine research and source counts
         run: node scripts/research-audit.mjs
 
+  checkout:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Test checkout shipping rules and safety guards
         run: node --test scripts/checkout-test.mjs
