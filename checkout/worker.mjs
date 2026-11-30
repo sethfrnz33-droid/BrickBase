@@ -1,4 +1,4 @@
-import {gmailConfigured,notifyShipping} from "./gmail-notifications.mjs";
+import {gmailConfigured,notifyShipping,notifyConfirmation} from "./gmail-notifications.mjs";
 export {ShippingNotification} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs,deskCss,liveDeskHtml,liveDeskJs} from "./order-desk-assets.mjs";
@@ -167,7 +167,10 @@ async function orderWebhook(request,env,stripeFetch){
       body:new URLSearchParams({"metadata[brick_verified_paid]":"1","metadata[brick_order_reference]":order.reference}),signal:AbortSignal.timeout(15000)
     });
     if(!response.ok)throw Error("stripe write");
-    return json({received:true,state:"paid"});
+    const notification=await notifyConfirmation({...order,id:session.id,email:session.customer_details?.email||""},env);
+    // Stripe can safely retry known pre-send failures. Uncertain sends require owner review.
+    if(notification.state==="retryable"||notification.state==="unavailable")return json({received:true,state:"paid",notification:notification.state},503);
+    return json({received:true,state:"paid",notification:notification.state});
   }catch{return json({error:"Order verification unavailable; retry delivery"},502);}
 }
 
@@ -207,6 +210,14 @@ async function adminOrders(request,env,stripeFetch){
    if(!Array.isArray(list.data))throw Error("list");
    return json({test:!live,webhookConfigured:typeof webhookSecret(env)==="string"&&webhookSecret(env).startsWith("whsec_"),orders:list.data.map(adminOrder).filter(Boolean),next:list.has_more&&list.data.length?list.data.at(-1).id:null});
   }
+  if(input?.action==="confirmation_email"){
+   if(!validSessionId(input.id))return json({error:"Invalid order reference"},400);
+   const session=await stripeRead(stripeFetch,key,"checkout/sessions/"+encodeURIComponent(input.id));
+   const order=adminOrder(session);
+   if(session.id!==input.id||!order)return json({error:"A paid order is required"},409);
+   const review=await paymentReview(session,stripeFetch,key);if(review.state!=="clear")return json({error:"Notification blocked: "+review.reason},409);
+   return json({test:!live,notification:await notifyConfirmation(order,env)});
+  }
   if(input?.action==="shipping_email"){
    if(!validSessionId(input.id))return json({error:"Invalid order reference"},400);
    const session=await stripeRead(stripeFetch,key,"checkout/sessions/"+encodeURIComponent(input.id));
@@ -243,7 +254,7 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
   if(deskPath||url.origin===ORDER_ORIGIN){
     if(url.origin!==ORDER_ORIGIN)return json({error:"Not found"},404);
     const access=await orderAccessResult(request,env,accessFetch);
-    if(access!=="OK")return json({error:"Access denied",code:access,build:"private-order-desk-v15"},403);
+    if(access!=="OK")return json({error:"Access denied",code:access,build:"private-order-desk-v16"},403);
     if(url.pathname===prefix+"/admin")return adminOrders(request,env,stripeFetch);
     if(request.method!=="GET"&&request.method!=="HEAD")return json({error:"Method not allowed"},405);
     const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex, nofollow","referrer-policy":"no-referrer","content-security-policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"};
@@ -259,7 +270,7 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
     if(live)return json({available:available(env),testOnly:false});
     const value=env.STRIPE_TEST_KEY;
     const state=typeof value!=="string"||!value.trim()?"missing":/^rk_test_[A-Za-z0-9]+$/.test(value.trim())?"present":"invalid_format";
-    return json({build:"private-order-desk-v15",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
+    return json({build:"private-order-desk-v16",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
   }
   if(url.pathname===prefix+"/confirmation")return confirmation(request,env,stripeFetch);
   if(url.pathname===prefix+"/webhook")return orderWebhook(request,env,stripeFetch);
