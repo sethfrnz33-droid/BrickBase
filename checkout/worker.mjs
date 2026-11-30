@@ -6,7 +6,7 @@ const mode=live?"live":"test", prefix="/api/checkout-"+mode, page="/checkout-"+m
 const liveKey=env=>typeof env.STRIPE_LIVE_KEY==="string"&&/^rk_live_[A-Za-z0-9]+$/.test(env.STRIPE_LIVE_KEY.trim())?env.STRIPE_LIVE_KEY.trim():null;
 const webhookSecret=env=>live?env.STRIPE_LIVE_WEBHOOK_SECRET:env.STRIPE_TEST_WEBHOOK_SECRET;
 const allowedCountries=env=>new Set(typeof env.LIVE_ALLOWED_COUNTRIES==="string"?env.LIVE_ALLOWED_COUNTRIES.split(",").map(x=>x.trim().toUpperCase()).filter(x=>REGIONS.some(r=>r.codes.includes(x))):[]);
-function launchChecks(env){return {enabled:env.LIVE_CHECKOUT_ENABLED==="true",restrictedKey:!!liveKey(env),webhook:typeof env.STRIPE_LIVE_WEBHOOK_SECRET==="string"&&env.STRIPE_LIVE_WEBHOOK_SECRET.startsWith("whsec_"),webhookVerified:env.LIVE_WEBHOOK_VERIFIED==="true",taxMode:["stripe_tax","no_collection_confirmed"].includes(env.LIVE_TAX_MODE),termsApproved:env.LIVE_TERMS_APPROVED==="true",countries:allowedCountries(env).size>0,rateLimitReady:env.LIVE_RATE_LIMIT_READY==="true"};}
+function launchChecks(env){return {enabled:env.LIVE_CHECKOUT_ENABLED==="true",restrictedKey:!!liveKey(env),webhook:typeof env.STRIPE_LIVE_WEBHOOK_SECRET==="string"&&env.STRIPE_LIVE_WEBHOOK_SECRET.startsWith("whsec_"),webhookVerified:env.LIVE_WEBHOOK_VERIFIED==="true",taxMode:["stripe_tax","no_collection_confirmed"].includes(env.LIVE_TAX_MODE),termsApproved:env.LIVE_TERMS_APPROVED==="true",countries:allowedCountries(env).size>0,shippingRates:env.LIVE_SHIPPING_RATES_VERIFIED==="true",rateLimitReady:env.LIVE_RATE_LIMIT_READY==="true"};}
 const available=env=>Object.values(launchChecks(env)).every(Boolean);
 const PRODUCTS = Object.freeze({
   brickos: { name: "BrickOS Wireless ECU Tuning Adapter", amount: 12000, shipping: [2000,2500,4000,5000] },
