@@ -7,7 +7,7 @@ const json = (data,status=200) => new Response(JSON.stringify(data),{status,head
 // Separate test and live credentials, APIs, webhooks and dashboards. Live creation fails closed.
 function makeCheckout(live){
 const mode=live?"live":"test", prefix="/api/checkout-"+mode, page="/checkout-"+mode+".html";
-const liveKey=env=>typeof env.STRIPE_LIVE_KEY==="string"&&/^rk_live_[A-Za-z0-9]+$/.test(env.STRIPE_LIVE_KEY.trim())?env.STRIPE_LIVE_KEY.trim():null;
+const liveKey=env=>typeof env.STRIPE_LIVE_KEY==="string"&&/^(?:rk|sk)_live_[A-Za-z0-9]+$/.test(env.STRIPE_LIVE_KEY.trim())?env.STRIPE_LIVE_KEY.trim():null;
 const webhookSecret=env=>live?env.STRIPE_LIVE_WEBHOOK_SECRET:env.STRIPE_TEST_WEBHOOK_SECRET;
 const approvedRates=env=>{
  try{
@@ -116,7 +116,7 @@ async function confirmation(request,env,stripeFetch){
   if(request.method!=="POST") return json({error:"Method not allowed"},405);
   const origin=new URL(request.url).origin;
   if(!ORIGINS.has(origin)||request.headers.get("origin")!==origin) return json({error:"Origin not allowed"},403);
-  const key=keyFor(env); if(!key) return json({error:"Test checkout verification is not configured."},503);
+  const key=keyFor(env); if(!key) return json({error:live?"Payment verification is not configured.":"Test checkout verification is not configured."},503);
   let input;try{input=await readSmallJson(request);}catch{return json({error:"Invalid request"},400);}
   if(!input||!validSessionId(input.sessionId))return json({error:"Missing or invalid order reference."},400);
   try{
@@ -296,7 +296,7 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
   const rawKey=live?env.STRIPE_LIVE_KEY:env.STRIPE_TEST_KEY;
   if(typeof rawKey!=="string"||!rawKey.trim()) return json({error:live?"Live payment configuration missing. No payment created.":"STRIPE_TEST_KEY binding missing or empty in the active Worker deployment. No payment created."},503);
   const key=rawKey.trim();
-  if(!(live?/^rk_live_[A-Za-z0-9]+$/:/^rk_test_[A-Za-z0-9]+$/).test(key)) return json({error:live?"Live payment configuration invalid. No payment created.":"STRIPE_TEST_KEY binding exists but is not a valid restricted test key format. No payment created."},503);
+  if(!(live?/^(?:rk|sk)_live_[A-Za-z0-9]+$/:/^rk_test_[A-Za-z0-9]+$/).test(key)) return json({error:live?"Live payment configuration invalid. No payment created.":"STRIPE_TEST_KEY binding exists but is not a valid restricted test key format. No payment created."},503);
   let input;
   try {input=await readSmallJson(request);} catch {return json({error:"Invalid request"},400);}
   if(!input||Array.isArray(input)||typeof input!=="object"||Object.keys(input).sort().join(",")!=="country,product,requestId") return json({error:"Invalid request fields"},400);
