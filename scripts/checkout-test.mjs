@@ -75,3 +75,12 @@ test("webhook fails closed without a signing secret or valid signature",async()=
  assert.equal((await handleRequest(request(),env)).status,503);
  assert.equal((await handleRequest(request(),{...env,STRIPE_TEST_WEBHOOK_SECRET:"whsec_mock"})).status,400);
 });
+
+test("owner order list is private and only includes webhook-verified paid test orders",async()=>{
+ const id="cs_test_1234567890123456",token="x".repeat(40);
+ const paid={id,livemode:false,mode:"payment",currency:"cad",metadata:{environment:"test",product:"brickos",shipping_country:"CA",brick_verified_paid:"1"},amount_subtotal:12000,amount_total:14000,total_details:{amount_shipping:2000},status:"complete",payment_status:"paid"};
+ const request=(auth)=>new Request(origin+"/api/checkout-test/admin",{method:"POST",headers:{origin,authorization:auth,"content-type":"application/json"},body:JSON.stringify({action:"list"})});
+ let calls=0;const stripe=async()=>{calls++;return Response.json({data:[paid,{...paid,payment_status:"unpaid"},{...paid,metadata:{...paid.metadata,brick_verified_paid:""}}],has_more:false});};
+ assert.equal((await handleRequest(request("Bearer wrong"),{...env,ORDER_TEST_ADMIN_TOKEN:token},stripe)).status,401);assert.equal(calls,0);
+ const response=await handleRequest(request("Bearer "+token),{...env,ORDER_TEST_ADMIN_TOKEN:token},stripe);assert.equal(response.status,200);assert.equal((await response.json()).orders.length,1);
+});

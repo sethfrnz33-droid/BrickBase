@@ -139,6 +139,53 @@ async function orderWebhook(request,env,stripeFetch){
   }catch{return json({error:"Order verification unavailable; retry delivery"},502);}
 }
 
+
+async function authorizedAdmin(request,env){
+ const expected=env.ORDER_TEST_ADMIN_TOKEN;
+ const actual=request.headers.get("authorization")||"";
+ if(typeof expected!=="string"||expected.length<32||expected.length>256||actual.length>300)return false;
+ const enc=new TextEncoder();
+ const a=new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(actual)));
+ const b=new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode("Bearer "+expected)));
+ let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];return diff===0;
+}
+function adminOrder(session){
+ const order=orderDetails(session);
+ if(!order||order.state!=="paid"||session.metadata.brick_verified_paid!=="1")return null;
+ const shipping=session.collected_information?.shipping_details||session.shipping_details||{};
+ const address=shipping.address||{};
+ return {...order,id:session.id,created:session.created,customer:shipping.name||session.customer_details?.name||"",email:session.customer_details?.email||"",address:{line1:address.line1||"",line2:address.line2||"",city:address.city||"",state:address.state||"",postal_code:address.postal_code||"",country:address.country||""},fulfillment:session.metadata.brick_fulfillment||"ready_to_pack",carrier:session.metadata.brick_carrier||"",tracking:session.metadata.brick_tracking||""};
+}
+async function adminOrders(request,env,stripeFetch){
+ if(request.method!=="POST")return json({error:"Method not allowed"},405);
+ const origin=new URL(request.url).origin;
+ if(!ORIGINS.has(origin)||request.headers.get("origin")!==origin)return json({error:"Origin not allowed"},403);
+ if(!await authorizedAdmin(request,env))return json({error:"Order dashboard access denied or not configured"},401);
+ const key=testKey(env);if(!key)return json({error:"Test key missing"},503);
+ let input;try{input=await readSmallJson(request);}catch{return json({error:"Invalid request"},400);}
+ try{
+  if(input?.action==="list"){
+   if(input.cursor&&!validSessionId(input.cursor))return json({error:"Invalid cursor"},400);
+   const query=new URLSearchParams({limit:"50",status:"complete"});
+   if(input.cursor)query.set("starting_after",input.cursor);
+   const list=await stripeRead(stripeFetch,key,"checkout/sessions?"+query);
+   if(!Array.isArray(list.data))throw Error("list");
+   return json({test:true,orders:list.data.map(adminOrder).filter(Boolean),next:list.has_more&&list.data.length?list.data.at(-1).id:null});
+  }
+  if(input?.action==="update"){
+   if(!validSessionId(input.id)||!["ready_to_pack","packed","shipped"].includes(input.fulfillment)||typeof input.carrier!=="string"||typeof input.tracking!=="string"||input.carrier.length>80||input.tracking.length>120||/[\r\n]/.test(input.carrier+input.tracking))return json({error:"Invalid shipping details"},400);
+   if(input.fulfillment==="shipped"&&(!input.carrier.trim()||!input.tracking.trim()))return json({error:"Carrier and tracking number required"},400);
+   const session=await stripeRead(stripeFetch,key,"checkout/sessions/"+encodeURIComponent(input.id));
+   if(session.id!==input.id||!adminOrder(session))return json({error:"No verified paid test order"},404);
+   const response=await stripeFetch("https://api.stripe.com/v1/checkout/sessions/"+encodeURIComponent(input.id),{method:"POST",redirect:"manual",headers:{...stripeHeaders(key),"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({"metadata[brick_fulfillment]":input.fulfillment,"metadata[brick_carrier]":input.carrier.trim(),"metadata[brick_tracking]":input.tracking.trim()}),signal:AbortSignal.timeout(15000)});
+   if(!response.ok)throw Error("update");
+   const updated=adminOrder(await response.json());if(!updated)throw Error("update response");
+   return json({test:true,order:updated});
+  }
+  return json({error:"Invalid action"},400);
+ }catch{return json({error:"Stripe order service unavailable. Check permissions and try again."},502);}
+}
+
 export async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetch(url,init)) {
   const url=new URL(request.url);
   if(!url.pathname.startsWith("/api/checkout-test/")) return env.ASSETS.fetch(request);
@@ -149,6 +196,7 @@ export async function handleRequest(request,env,stripeFetch=(url,init)=>globalTh
     return json({build:"order-confirmation-v5",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
   }
   if(url.pathname==="/api/checkout-test/confirmation")return confirmation(request,env,stripeFetch);
+  if(url.pathname==="/api/checkout-test/admin")return adminOrders(request,env,stripeFetch);
   if(url.pathname==="/api/checkout-test/webhook")return orderWebhook(request,env,stripeFetch);
   if(url.pathname!=="/api/checkout-test/session") return json({error:"Not found"},404);
   if(request.method!=="POST") return json({error:"Method not allowed"},405);
