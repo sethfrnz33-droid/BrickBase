@@ -4,7 +4,8 @@ const unquote=s=>String(s??'').trim().replace(/^"([\s\S]*)"$/,'$1');
 export async function readMsq(file){
  if(!file||file.size<40||file.size>MAX)throw Error('MSQ must be between 40 bytes and 4 MiB');
  const bytes=await file.arrayBuffer(),head=new TextDecoder().decode(bytes.slice(0,256));
- const charset=/encoding\s*=\s*["'](ISO-8859-1|windows-1252)["']/i.test(head)?'windows-1252':/^\xff\xfe/.test(head)?'utf-16le':'utf-8';
+ const bom=new Uint8Array(bytes,0,Math.min(2,bytes.byteLength));
+ const charset=bom[0]===255&&bom[1]===254?'utf-16le':bom[0]===254&&bom[1]===255?'utf-16be':/encoding\s*=\s*["'](ISO-8859-1|windows-1252)["']/i.test(head)?'windows-1252':'utf-8';
  return parseMsq(new TextDecoder(charset).decode(bytes),file.name);
 }
 export function parseMsq(xml,name='Tune.msq'){
