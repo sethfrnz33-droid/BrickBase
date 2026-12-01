@@ -1,0 +1,42 @@
+// Private, non-billing connection diagnostics for the new Canada Post OAuth API.
+const base="https://api.canadapost-postescanada.ca/prod/devportal-portaildesdeveloppeurs";
+const read=(env,k)=>typeof env[k]==="string"?env[k].trim():"";
+function pair(env,prefix){return {id:read(env,prefix+"_CLIENT_ID"),secret:read(env,prefix+"_CLIENT_SECRET")};}
+const exists=p=>!!(p.id||p.secret);
+const complete=p=>!!(p.id&&p.secret);
+const same=(a,b)=>complete(a)&&complete(b)&&a.id===b.id&&a.secret===b.secret;
+const fetchDefault=(url,init)=>globalThis.fetch(url,init);
+async function authorize(p,fetcher){
+ if(!complete(p))return {state:exists(p)?"incomplete_credentials":"missing_credentials"};
+ try{
+  const res=await fetcher(base+"/cpc-api-native-oauth-provider/oauth2/token",{method:"POST",redirect:"manual",headers:{"accept":"application/json","content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"client_credentials",scope:"merchant",client_id:p.id,client_secret:p.secret}),signal:AbortSignal.timeout(12000)});
+  if(!res.ok)return {state:"oauth_rejected",http:res.status};
+  let data;try{data=await res.json();}catch{return {state:"oauth_invalid_response",http:res.status};}
+  if(typeof data.access_token!=="string"||!data.access_token||String(data.token_type).toLowerCase()!=="bearer")return {state:"oauth_invalid_response",http:res.status};
+  return {state:"authorized",http:res.status,token:data.access_token};
+ }catch{return {state:"oauth_transport_error"};}
+}
+const publicAuth=({token,...safe})=>safe;
+async function ratingServices(auth,env,fetcher){
+ if(auth.state!=="authorized")return {state:"not_checked"};
+ try{
+  const headers={accept:"application/json",authorization:"Bearer "+auth.token};
+  const platform=read(env,"CANADAPOST_PLATFORM_ID");
+  if(platform)headers["platform-id"]=platform;
+  const res=await fetcher(base+"/rating/v1/services",{method:"GET",redirect:"manual",headers,signal:AbortSignal.timeout(12000)});
+  if(!res.ok)return {state:"service_rejected",http:res.status};
+  let data;try{data=await res.json();}catch{return {state:"service_invalid_response",http:res.status};}
+  if(!data||typeof data!=="object")return {state:"service_invalid_response",http:res.status};
+  return {state:"services_response_received",http:res.status};
+ }catch{return {state:"service_transport_error"};}
+}
+export async function canadaPostHealth(env,fetcher=fetchDefault){
+ const ratingSpecific=pair(env,"CANADAPOST_RATING"),legacy=pair(env,"CANADAPOST"),shippingSpecific=pair(env,"CANADAPOST_SHIPPING");
+ const rating=exists(ratingSpecific)?ratingSpecific:legacy;
+ const shipping=exists(shippingSpecific)?shippingSpecific:rating;
+ const shared=same(rating,shipping);
+ const ra=await authorize(rating,fetcher);
+ const sa=shared?ra:await authorize(shipping,fetcher);
+ const services=await ratingServices(ra,env,fetcher);
+ return {rating:{source:exists(ratingSpecific)?"rating":exists(legacy)?"general":"missing",oauth:publicAuth(ra),services},shipping:{source:exists(shippingSpecific)?"shipping":shared?"shared_rating":"missing",oauth:publicAuth(sa),api:{state:"not_verified_no_shipment_created"}},sharedCredentials:shared};
+}

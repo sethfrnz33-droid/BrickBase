@@ -1,3 +1,4 @@
+import {canadaPostHealth} from "./canadapost-health.mjs";
 import {gmailConfigured,gmailHealth,notifyShipping,notifyPacking,notifyConfirmation,notificationStatus} from "./gmail-notifications.mjs";
 export {ShippingNotification} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
@@ -202,6 +203,7 @@ async function adminOrders(request,env,stripeFetch){
  let input;try{input=await readSmallJson(request);}catch{return json({error:"Invalid request"},400);}
  if(input?.action==="gmail_status")return json({test:!live,configured:gmailConfigured(env)&&!!env.SHIPPING_NOTIFICATIONS,storage:!!env.SHIPPING_NOTIFICATIONS,health:await gmailHealth(env)});
  if(live&&input?.action==="preflight")return json({test:false,checks:launchChecks(env),available:available(env),shippingDraft:approvedRates(env),build:LIVE_BUILD,deployment:env.CF_VERSION_METADATA?.id??null});
+ if(live&&input?.action==="canadapost_check")return json({test:false,canadaPost:await canadaPostHealth(env)});
  if(live&&input?.action==="connection_check"){
    const stripeKey=keyFor(env),secret=webhookSecret(env);
    const checkStripe=async()=>{if(!stripeKey)return "missing";try{const list=await stripeRead(stripeFetch,stripeKey,"checkout/sessions?limit=1");return Array.isArray(list.data)?"connected":"unexpected_response";}catch{return "failed";}};
