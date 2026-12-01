@@ -9,9 +9,11 @@ const comboKey='KeyE',comboMask=(1<<10)|(1<<11);
 const axes={KeyJ:['lx',-1],KeyL:['lx',1],KeyI:['ly',-1],KeyK:['ly',1]};
 const padMap={0:0,1:8,2:1,3:9,4:10,5:11,6:12,7:13,8:2,9:3,12:4,13:5,14:6,15:7};
 let stimSequence=0,stimAckAt=0,stimLastAck=0,stimDefinition=null,lastReadback='';
-let manifest,worker,memory,base=0,ctx,frameSeq=-1,image,pressed=new Set(),active=new Map(),stick=new Map(),pointer=null,lastMsg=0,lastCount=0,lastProgress=0;
-function read(k){return memory?Atomics.load(new Int32Array(memory.buffer),(base+off[k])>>2):0;}
-function write(k,v){if(memory)Atomics.store(new Int32Array(memory.buffer),(base+off[k])>>2,v);}
+let lastUIRefresh=0,lastButtons=-1,manifest,worker,memory,base=0,ctx,frameSeq=-1,image,pressed=new Set(),active=new Map(),stick=new Map(),pointer=null,lastMsg=0,lastCount=0,lastProgress=0;
+let sharedView=null,sharedBytes=null,sharedData=null;
+function views(){if(memory&&(!sharedView||sharedView.buffer!==memory.buffer)){sharedView=new Int32Array(memory.buffer);sharedBytes=new Uint8Array(memory.buffer);sharedData=new DataView(memory.buffer);}}
+function read(k){return sharedView?Atomics.load(sharedView,(base+off[k])>>2):0;}
+function write(k,v){if(sharedView)Atomics.store(sharedView,(base+off[k])>>2,v);}
 function report(msg){status.textContent=msg;log.textContent=(log.textContent+msg+'\n').slice(-24000);}
 function fail(msg){mode.textContent='Error';mode.className='bad';report(msg);$('restart').disabled=false;}
 const clamp=v=>Math.max(-1,Math.min(1,v));
@@ -31,10 +33,10 @@ for(const el of document.querySelectorAll('[data-stick]')){
 }
 window.addEventListener('keydown',e=>{if(!worker||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)||(!Object.hasOwn(keys,e.code)&&!Object.hasOwn(axes,e.code)&&e.code!==comboKey))return;e.preventDefault();pressed.add(e.code);});
 window.addEventListener('keyup',e=>pressed.delete(e.code));
-function reset(){pressed.clear();active.clear();stick.clear();pointer=null;for(const el of document.querySelectorAll('.pressed'))el.classList.remove('pressed');for(const k of ['buttons','touch','lx','ly','rx','ry'])write(k,0);}
+function reset(){pressed.clear();active.clear();stick.clear();pointer=null;for(const el of document.querySelectorAll('.pressed'))el.classList.remove('pressed');lastButtons=-1;for(const k of ['buttons','touch','lx','ly','rx','ry'])write(k,0);}
 window.addEventListener('blur',reset);document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
 function frame(now){
- if(!memory)return;
+ if(!memory)return;views();
  const st=read('status'),count=read('frames');
  if(st===3){let msg=new Uint8Array(memory.buffer,base+off.msg,256);const end=msg.indexOf(0);fail(new TextDecoder().decode(end>=0?msg.subarray(0,end):msg)||'Native executable failed to load');return;}
  if(st===2){
@@ -46,16 +48,16 @@ function frame(now){
    for(const s of stick.values()){const k=s.side==='left'?'l':'r';a[k+'x']=s.x;a[k+'y']=s.y;}
    const pad=Array.from(navigator.getGamepads?.()||[]).find(Boolean);if(pad){for(const [i,b] of Object.entries(padMap))if(pad.buttons[i]?.pressed)buttons|=1<<b;for(const [i,k] of ['lx','ly','rx','ry'].entries())if(Math.abs(pad.axes[i]||0)>.15&&!a[k])a[k]=pad.axes[i];}
   }
-  write('buttons',buttons);$('shoulder-combo').dataset.held=String((buttons&comboMask)===comboMask);for(const k of Object.keys(a))write(k,Math.round(clamp(a[k])*32767));
+  if(buttons!==lastButtons){write('buttons',buttons);$('shoulder-combo').dataset.held=String((buttons&comboMask)===comboMask);lastButtons=buttons;}for(const k of Object.keys(a))write(k,Math.round(clamp(a[k])*32767));
   // The preview is intentionally silent; drain the upstream ring so it never blocks the guest.
   write('audioRead',read('audioWrite'));
   const seq=read('seq');if(seq!==frameSeq){const w=read('width'),h=read('height'),ptr=read('ptr');if(w>0&&h>0&&w*h<=1048576){
-   if(ctx&&ptr>0&&ptr+w*h*4<=memory.buffer.byteLength){if(!image||image.width!==w||image.height!==h){canvas.width=w;canvas.height=h;image=new ImageData(w,h);}image.data.set(new Uint8Array(memory.buffer,ptr,w*h*4));ctx.putImageData(image,0,0);}
+   if(ctx&&ptr>0&&ptr+w*h*4<=memory.buffer.byteLength){if(!image||image.width!==w||image.height!==h){canvas.width=w;canvas.height=h;image=new ImageData(w,h);}image.data.set(sharedBytes.subarray(ptr,ptr+w*h*4));ctx.putImageData(image,0,0);}
    // Azahar default layout: 400x240 top, centered 320x240 bottom. Both are exact crops of the native output, not UI recreations.
    const sw=canvas.width,sh=canvas.height;if(sw&&sh){const uw=sw,uh=sh/2,lw=Math.round(sw*.8);if(upper.width!==uw||upper.height!==uh){upper.width=uw;upper.height=uh;upperCtx.imageSmoothingEnabled=false;}if(lower.width!==lw||lower.height!==uh){lower.width=lw;lower.height=uh;lowerCtx.imageSmoothingEnabled=false;}upperCtx.drawImage(canvas,0,0,sw,uh,0,0,uw,uh);lowerCtx.drawImage(canvas,sw/10,uh,sw*.8,uh,0,0,lw,uh);frameSeq=seq;}
   }}
-  if(count!==lastCount){lastCount=count;lastProgress=now;mode.textContent='Running';mode.className='good';status.textContent='Native app running locally — use the controls.';}else if(lastProgress&&now-lastProgress>10000){status.textContent='Emulation is slow or stalled. Try software rendering or restart.';}
-  $('s-frames').textContent=String(count);$('fps').textContent=new DataView(memory.buffer).getFloat32(base+off.fps,true).toFixed(1)+' fps';
+  if(count!==lastCount){lastCount=count;lastProgress=now;if(mode.className!=='good'){mode.textContent='Running';mode.className='good';}if(status.textContent!=='Native app running locally — use the controls.')status.textContent='Native app running locally — use the controls.';}else if(lastProgress&&now-lastProgress>10000){status.textContent='Emulation is slow or stalled. Try software rendering or restart.';}
+  if(now-lastUIRefresh>=250){lastUIRefresh=now;$('s-frames').textContent=String(count);$('fps').textContent=sharedData.getFloat32(base+off.fps,true).toFixed(1)+' fps';}
  }
  requestAnimationFrame(frame);
 }
@@ -74,9 +76,9 @@ async function boot(){
   const rom=await checkedFile('./homebrew/BrickTunerSuite.3dsx',manifest.guestSha256);if(new TextDecoder().decode(new Uint8Array(rom,0,4))!=='3DSX')throw Error('Invalid guest executable');
   const sw=new URLSearchParams(location.search).has('sw')||!canvas.transferControlToOffscreen;let target=null;if(!sw){try{target=canvas.transferControlToOffscreen();}catch{}}
   if(!target)ctx=canvas.getContext('2d',{willReadFrequently:true});
-  worker=new Worker('./native-worker.js?v=8',{type:'module'});
+  worker=new Worker('./native-worker.js?v=11',{type:'module'});
   worker.onerror=e=>fail('Emulator worker failed: '+e.message);
-  worker.onmessage=({data})=>{if(data.type==='error')fail(data.message);else if(data.type==='log'){log.textContent=(log.textContent+data.line+'\n').slice(-24000);}else if(data.type==='stim-ack'){showStimAck(data.ack);}else if(data.type==='ready'){if(data.size!==360){fail('Incompatible emulator shared-memory ABI');return;}memory=data.memory;base=data.base;lastProgress=performance.now();$('stim-status').textContent=manifest.stimProtocol===2?'Waiting for native ECU telemetry acknowledgement…':'This published executable does not support live engine controls.';sendStim();requestAnimationFrame(frame);}};
+  worker.onmessage=({data})=>{if(data.type==='error')fail(data.message);else if(data.type==='log'){log.textContent=(log.textContent+data.line+'\n').slice(-24000);}else if(data.type==='stim-ack'){showStimAck(data.ack);}else if(data.type==='stim-written'){stimInFlight=false;flushStim();}else if(data.type==='trace'){showTrace(data.trace);}else if(data.type==='ready'){if(data.size!==360){fail('Incompatible emulator shared-memory ABI');return;}memory=data.memory;base=data.base;views();lastProgress=performance.now();$('stim-status').textContent=manifest.stimProtocol===2?'Waiting for native ECU telemetry acknowledgement…':'This published executable does not support live engine controls.';sendStim();requestAnimationFrame(frame);}};
   worker.postMessage({type:'boot',rom,ini:p.raw,bytes,pages,canvas:target,scale:target?Number($('render-scale').value):1,stim:stimPacket(),bindings:stimBindings(),seq:++stimSequence},target?[rom,target]:[rom]);$('restart').disabled=false;lower.focus();
  }catch(e){fail(String(e.message||e));if(!worker)start.disabled=false;}
 }
@@ -127,7 +129,11 @@ function populateBindings(d){
  $('stim-axis-list').textContent=exact.size?'INI table trace channels: '+[...exact].join(', '):'No explicit table-axis channels found in this INI.';
 }
 function stimBindings(){return bindingSelects.map((s,i)=>({signal:i+1,name:s.value})).filter(x=>x.name);}
-function sendStim(){if(worker&&manifest?.stimProtocol===2){worker.postMessage({type:'stim',values:stimPacket(),bindings:stimBindings(),seq:++stimSequence});stimSent=performance.now();}}
+let stimInFlight=false,stimPending=null;
+function flushStim(){if(!worker||!memory||stimInFlight||!stimPending)return;stimInFlight=true;worker.postMessage(stimPending);stimPending=null;stimSent=performance.now();}
+function sendStim(){if(worker&&manifest?.stimProtocol===2){stimPending={type:'stim',values:stimPacket(),bindings:stimBindings(),seq:++stimSequence};flushStim();}}
+function showTrace(text){const el=$('native-trace');const [head,x,y]=text.trim().split('\n');const a=head.split(' ');if(a[0]!=='TRACE')return;if(a[1]==='idle'){el.hidden=true;return;}if(a.length!==9)return;el.hidden=false;el.dataset.valid=a[1];el.dataset.x=a[5];el.dataset.y=a[6];el.textContent=a[1]==='1'?'Native trace: '+x+' '+Number(a[5]).toFixed(1)+' / '+(y||'')+' '+Number(a[6]).toFixed(1):'Native trace waiting: '+(a[2]==='1'&&a[3]==='1'?'unresolved axis channel':'axis data')+' ('+x+' / '+(y||'')+')';}
+
 function showStimAck(text){
  const lines=text.trim().split('\n'),head=lines.shift().split(' ');if(head[0]!=='BST2'||head.length!==4)return;
  const seq=Number(head[1]);if(!Number.isSafeInteger(seq)||seq<stimLastAck)return;stimLastAck=seq;stimAckAt=performance.now();
