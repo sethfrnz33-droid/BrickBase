@@ -2,6 +2,7 @@
   "ready": true,
   "offlineOnly": true,
   "stimProtocol": 2,
+  "traceProtocol": 0,
   "sourceCommit": "42fcb69dc276b94c4434691aed03d67c1e94179a",
   "guestSha256": "e7ac39734a09cf7690e89cdc6afc8faefb3404a029a9492d2e6f16012cd36fd3",
   "emulatorCommit": "4e7b35f99338ca0f5be579e2819ca40c32b8d70b",
