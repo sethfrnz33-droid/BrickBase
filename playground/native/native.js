@@ -1,4 +1,6 @@
 const $=id=>document.getElementById(id),canvas=$('screen'),start=$('demo'),status=$('game-status'),log=$('log'),mode=$('s-status');
+const upper=$('upper-screen'),lower=$('lower-screen'),upperCtx=upper.getContext('2d',{alpha:false}),lowerCtx=lower.getContext('2d',{alpha:false});
+upperCtx.imageSmoothingEnabled=false;lowerCtx.imageSmoothingEnabled=false;
 const off={status:0,seq:4,width:8,height:12,ptr:16,buttons:24,x:28,y:32,touch:36,lx:40,ly:44,frames:48,fps:64,msgseq:72,msg:76,rx:332,ry:336,audioWrite:348,audioRead:352};
 const keys={ArrowUp:4,ArrowDown:5,ArrowLeft:6,ArrowRight:7,KeyX:8,KeyZ:0,KeyS:9,KeyA:1,KeyQ:10,KeyW:11,Enter:3,Backspace:2};
 const axes={KeyJ:['lx',-1],KeyL:['lx',1],KeyI:['ly',-1],KeyK:['ly',1]};
@@ -9,10 +11,10 @@ function write(k,v){if(memory)Atomics.store(new Int32Array(memory.buffer),(base+
 function report(msg){status.textContent=msg;log.textContent=(log.textContent+msg+'\n').slice(-24000);}
 function fail(msg){mode.textContent='Error';mode.className='bad';report(msg);$('restart').disabled=false;}
 const clamp=v=>Math.max(-1,Math.min(1,v));
-function touch(e,down){if(read('status')!==2)return;const r=canvas.getBoundingClientRect();write('x',Math.round(clamp((e.clientX-r.left)/r.width*2-1)*32767));write('y',Math.round(clamp((e.clientY-r.top)/r.height*2-1)*32767));if(down!==undefined)write('touch',down?1:0);}
-canvas.addEventListener('pointerdown',e=>{if(pointer!==null||read('status')!==2)return;e.preventDefault();canvas.focus();pointer=e.pointerId;canvas.setPointerCapture(pointer);touch(e,true);});
-canvas.addEventListener('pointermove',e=>{if(e.pointerId===pointer)touch(e);});
-for(const ev of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(ev,e=>{if(e.pointerId===pointer){write('touch',0);pointer=null;}});
+function touch(e,down){if(read('status')!==2)return;const r=lower.getBoundingClientRect();const x=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));write('x',Math.round((0.1+0.8*x)*65534-32767));write('y',Math.round((0.5+0.5*y)*65534-32767));if(down!==undefined)write('touch',down?1:0);}
+lower.addEventListener('pointerdown',e=>{if(pointer!==null||read('status')!==2||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();lower.focus();pointer=e.pointerId;lower.setPointerCapture(pointer);touch(e,true);});
+lower.addEventListener('pointermove',e=>{if(e.pointerId===pointer)touch(e);});
+for(const ev of ['pointerup','pointercancel','lostpointercapture'])lower.addEventListener(ev,e=>{if(e.pointerId===pointer){write('touch',0);pointer=null;}});
 for(const b of document.querySelectorAll('[data-button]')){
  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);active.set(e.pointerId,Number(b.dataset.button));b.classList.add('pressed');});
  for(const ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,e=>{active.delete(e.pointerId);if(![...active.values()].includes(Number(b.dataset.button)))b.classList.remove('pressed');});
@@ -42,7 +44,11 @@ function frame(now){
   write('buttons',buttons);for(const k of Object.keys(a))write(k,Math.round(clamp(a[k])*32767));
   // The preview is intentionally silent; drain the upstream ring so it never blocks the guest.
   write('audioRead',read('audioWrite'));
-  const seq=read('seq');if(ctx&&seq!==frameSeq){const w=read('width'),h=read('height'),ptr=read('ptr');if(w>0&&h>0&&w*h<=1048576&&ptr>0&&ptr+w*h*4<=memory.buffer.byteLength){if(!image||image.width!==w||image.height!==h){canvas.width=w;canvas.height=h;image=new ImageData(w,h);}image.data.set(new Uint8Array(memory.buffer,ptr,w*h*4));ctx.putImageData(image,0,0);frameSeq=seq;}}
+  const seq=read('seq');if(seq!==frameSeq){const w=read('width'),h=read('height'),ptr=read('ptr');if(w>0&&h>0&&w*h<=1048576){
+   if(ctx&&ptr>0&&ptr+w*h*4<=memory.buffer.byteLength){if(!image||image.width!==w||image.height!==h){canvas.width=w;canvas.height=h;image=new ImageData(w,h);}image.data.set(new Uint8Array(memory.buffer,ptr,w*h*4));ctx.putImageData(image,0,0);}
+   // Azahar default layout: 400x240 top, centered 320x240 bottom. Both are exact crops of the native output, not UI recreations.
+   const sw=canvas.width,sh=canvas.height;if(sw&&sh){upperCtx.drawImage(canvas,0,0,sw,sh/2,0,0,400,240);lowerCtx.drawImage(canvas,sw/10,sh/2,sw*0.8,sh/2,0,0,320,240);frameSeq=seq;}
+  }}
   if(count!==lastCount){lastCount=count;lastProgress=now;mode.textContent='Running';mode.className='good';status.textContent='Native app running locally — use the controls.';}else if(lastProgress&&now-lastProgress>10000){status.textContent='Emulation is slow or stalled. Try software rendering or restart.';}
   $('s-frames').textContent=String(count);$('fps').textContent=new DataView(memory.buffer).getFloat32(base+off.fps,true).toFixed(1)+' fps';
  }
@@ -64,7 +70,7 @@ async function boot(){
   worker=new Worker('./native-worker.js',{type:'module'});
   worker.onerror=e=>fail('Emulator worker failed: '+e.message);
   worker.onmessage=({data})=>{if(data.type==='error')fail(data.message);else if(data.type==='log'){log.textContent=(log.textContent+data.line+'\n').slice(-24000);}else if(data.type==='ready'){if(data.size!==360){fail('Incompatible emulator shared-memory ABI');return;}memory=data.memory;base=data.base;lastProgress=performance.now();requestAnimationFrame(frame);}};
-  worker.postMessage({type:'boot',rom,ini:p.raw,bytes,canvas:target},target?[rom,target]:[rom]);$('restart').disabled=false;canvas.focus();
+  worker.postMessage({type:'boot',rom,ini:p.raw,bytes,canvas:target},target?[rom,target]:[rom]);$('restart').disabled=false;lower.focus();
  }catch(e){fail(String(e.message||e));if(!worker)start.disabled=false;}
 }
 $('restart').onclick=()=>location.reload();start.onclick=boot;

@@ -29,6 +29,12 @@ try{
  await page.locator('#demo').click();
  await page.waitForFunction(()=>document.querySelector('#s-status')?.classList.contains('good')&&Number(document.querySelector('#s-frames')?.textContent)>15,{},{timeout:180000});
  await page.waitForFunction(()=>{const c=document.querySelector('#screen'),ctx=c.getContext('2d');if(!ctx)return false;const d=ctx.getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=32)if(d[i]+d[i+1]+d[i+2]>80)n++;return n>100;},{},{timeout:60000});
+ // Verify two independent native-ratio screens and exact source crops in software mode.
+ const geometry=await page.evaluate(()=>{const s=document.querySelector('#screen'),a=document.querySelector('#upper-screen'),b=document.querySelector('#lower-screen'),ar=a.getBoundingClientRect(),br=b.getBoundingClientRect();return {source:[s.width,s.height],upper:[a.width,a.height],lower:[b.width,b.height],upperRatio:ar.width/ar.height,lowerRatio:br.width/br.height,gap:br.top-ar.bottom,scale:br.width/ar.width};});
+ assert.deepEqual(geometry.upper,[400,240]);assert.deepEqual(geometry.lower,[320,240]);
+ assert.ok(Math.abs(geometry.upperRatio-5/3)<.01&&Math.abs(geometry.lowerRatio-4/3)<.01&&geometry.gap>0&&Math.abs(geometry.scale-.8)<.02,JSON.stringify(geometry));
+ await page.waitForFunction(()=>{const s=document.querySelector('#screen'),a=document.querySelector('#upper-screen'),b=document.querySelector('#lower-screen');const expected=document.createElement('canvas');expected.width=400;expected.height=240;const c=expected.getContext('2d',{alpha:false});c.imageSmoothingEnabled=false;function same(view,x,y,w,h){expected.width=view.width;expected.height=view.height;c.imageSmoothingEnabled=false;c.drawImage(s,x,y,w,h,0,0,view.width,view.height);const d=c.getImageData(0,0,view.width,view.height).data,e=view.getContext('2d').getImageData(0,0,view.width,view.height).data;return d.every((v,i)=>v===e[i]);}return same(a,0,0,s.width,s.height/2)&&same(b,s.width/10,s.height/2,s.width*.8,s.height/2);},{},{timeout:60000});
+ console.log('Separate native screen crops and physical aspect ratios verified:',JSON.stringify(geometry));
  const before=Number(await page.locator('#s-frames').textContent());
  await page.keyboard.press('ArrowDown');await page.keyboard.press('x');
  await page.waitForFunction(n=>Number(document.querySelector('#s-frames')?.textContent)>n+10,before,{timeout:60000});
