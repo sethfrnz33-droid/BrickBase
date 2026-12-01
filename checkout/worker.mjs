@@ -4,7 +4,7 @@ export {ShippingNotification} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs,deskCss,liveDeskHtml,liveDeskJs} from "./order-desk-assets.mjs";
 import {customerOrderPage,customerOrderScript} from "./customer-order.mjs";
-const LIVE_BUILD = "customer-order-portal-v1";
+const LIVE_BUILD = "shopping-cart-v1";
 const JSON_HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex"};
 const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
 // Separate test and live credentials, APIs, webhooks and dashboards. Live creation fails closed.
@@ -44,6 +44,50 @@ const PRODUCTS = Object.freeze({
   brickos: { name: "BrickOS Wireless ECU Tuning Adapter", amount: 12900, shipping: [2000,2500,4000,5000] },
   bigbrick: { name: "Big Brick ECU", amount: 84900, shipping: [3000,4500,7500,9000] }
 });
+const MAX_CART_UNITS=10;
+function cartItems(value){
+ if(!value||typeof value!=="object"||Array.isArray(value)||Object.keys(value).length===0||Object.keys(value).some(id=>!Object.hasOwn(PRODUCTS,id)||!Number.isSafeInteger(value[id])||value[id]<1||value[id]>MAX_CART_UNITS))return null;
+ const items=Object.keys(PRODUCTS).filter(id=>Object.hasOwn(value,id)).map(id=>({id,quantity:value[id]}));
+ return items.reduce((n,x)=>n+x.quantity,0)<=MAX_CART_UNITS?items:null;
+}
+async function cartQuote(items,country,postal,env,carrierFetch){
+ if(!items||!allowedCountries(env).has(country)||country==="US"&&!zip5(postal))return null;
+ const lines=await Promise.all(items.map(async x=>{
+  const q=country==="CA"?{shipping:domesticRates[x.id],service:"CA.FLAT",serviceName:serviceNames["CA.FLAT"]}:await currentQuote({product:x.id,country,postal},env,carrierFetch);
+  return q?{id:x.id,quantity:x.quantity,unitAmount:PRODUCTS[x.id].amount,unitShipping:q.shipping,service:q.service,serviceName:q.serviceName}:null;
+ }));
+ if(lines.some(x=>!x))return null;
+ return {lines,shipping:lines.reduce((n,x)=>n+x.quantity*x.unitShipping,0),service:lines.map(x=>x.id+":"+x.service).join(","),serviceName:country==="CA"?"Canada Post flat-rate boxes": "Canada Post tracked shipping (separate parcels)",postal:country==="US"?zip5(postal):"",estimatedPackaging:true};
+}
+function cartParams(items,country,origin,env,verified){
+ if(!live||!items||!verified||!available(env)||!allowedCountries(env).has(country)||!ORIGINS.has(origin))return null;
+ const lines=verified.lines,subtotal=lines.reduce((n,x)=>n+x.unitAmount*x.quantity,0);
+ const first=lines[0],params=checkoutParams(first.id,country,origin,env,{...verified,shipping:first.unitShipping,service:first.service,serviceName:first.serviceName});
+ if(!params)return null;
+ for(const [index,x] of lines.entries()){
+  const p="line_items["+index+"]";
+  params.set(p+"[price_data][currency]","cad");params.set(p+"[price_data][unit_amount]",String(x.unitAmount));params.set(p+"[price_data][product_data][name]",(providerLive?"":"TEST ONLY - ")+PRODUCTS[x.id].name);params.set(p+"[quantity]",String(x.quantity));
+  if(env.LIVE_TAX_MODE==="stripe_tax")params.set(p+"[price_data][tax_behavior]","exclusive");
+ }
+ params.set("shipping_options[0][shipping_rate_data][fixed_amount][amount]",String(verified.shipping));
+ params.set("shipping_options[0][shipping_rate_data][display_name]",verified.serviceName);
+ params.set("metadata[product]","cart");params.set("metadata[brick_checkout_version]","2");
+ params.set("metadata[brick_cart]",JSON.stringify(lines.map(x=>[x.id,x.quantity,x.unitAmount,x.unitShipping,x.service])));
+ params.set("metadata[brick_subtotal]",String(subtotal));params.set("metadata[brick_shipping]",String(verified.shipping));params.set("metadata[brick_shipping_service]",verified.service);
+ return params;
+}
+function cartSnapshot(raw,country){
+ if(typeof raw!=="string"||raw.length>500)return null;
+ try{
+  const rows=JSON.parse(raw);if(!Array.isArray(rows)||!rows.length||rows.length>2)return null;
+  const quantities=Object.create(null),items=[];
+  for(const x of rows){if(!Array.isArray(x)||x.length!==5)return null;const [id,quantity,unitAmount,unitShipping,service]=x;
+   if(!Object.hasOwn(PRODUCTS,id)||Object.hasOwn(quantities,id)||!Number.isSafeInteger(quantity)||quantity<1||!Number.isSafeInteger(unitAmount)||unitAmount<1||unitAmount>10000000||!Number.isSafeInteger(unitShipping)||unitShipping<1||unitShipping>10000000||!Object.hasOwn(serviceNames,service)||(country==="CA"?service!=="CA.FLAT":country==="US"?!service.startsWith("USA."):!service.startsWith("INT.")))return null;
+   quantities[id]=quantity;items.push({id,name:PRODUCTS[id].name,quantity,unitAmount,unitShipping,service});
+  }
+  return cartItems(quantities)?items:null;
+ }catch{return null;}
+}
 const REGIONS = [
   { label: "Canada", codes: ["CA"] },
   { label: "United States", codes: ["US"] },
@@ -114,12 +158,16 @@ const stripeHeaders = key => ({authorization:"Bearer "+key,"stripe-version":STRI
 function orderDetails(s){
   if(!s || s.livemode!==providerLive || !validSessionId(s.id) || s.metadata?.environment!==channel || s.currency!=="cad" || s.mode!=="payment") return null;
   const product=s.metadata.product,country=s.metadata.shipping_country;
-  if(typeof product!=="string"||!Object.hasOwn(PRODUCTS,product)||typeof country!=="string"||!/^[A-Z]{2}$/.test(country))return null;
-  const q=live?{name:PRODUCTS[product].name,amount:0,shipping:0}:quote(product,country);if(!q)return null;
+  if(typeof country!=="string"||!/^[A-Z]{2}$/.test(country))return null;
+  const isCart=live&&s.metadata.brick_checkout_version==="2"&&product==="cart";
+  const items=isCart?cartSnapshot(s.metadata.brick_cart,country):null;
+  if(isCart?!items:!Object.hasOwn(PRODUCTS,product))return null;
+  const q=isCart?{name:items.map(x=>x.quantity+" × "+x.name).join(" + "),amount:0,shipping:0}:live?{name:PRODUCTS[product].name,amount:0,shipping:0}:quote(product,country);if(!q)return null;
   let amount=q.amount,shipping=q.shipping,tax=0;
-  if(live){if(s.metadata.brick_checkout_version!=="1"||!/^\d{1,8}$/.test(s.metadata.brick_subtotal||"")||!/^\d{1,8}$/.test(s.metadata.brick_shipping||"")||!["stripe_tax","no_collection_confirmed"].includes(s.metadata.brick_tax_mode))return null;amount=Number(s.metadata.brick_subtotal);shipping=Number(s.metadata.brick_shipping);tax=s.total_details?.amount_tax;if(amount<=0||!Number.isSafeInteger(tax)||tax<0||s.total_details?.amount_discount!==0)return null;if(s.metadata.brick_tax_mode==="no_collection_confirmed"&&(tax!==0||s.automatic_tax?.enabled!==false))return null;if(s.metadata.brick_tax_mode==="stripe_tax"&&(s.automatic_tax?.enabled!==true||(s.status==="complete"&&s.automatic_tax?.status!=="complete")))return null;if(s.status==="complete"&&s.payment_status==="paid"){const address=(s.collected_information?.shipping_details||s.shipping_details)?.address;if(address?.country!==s.metadata.shipping_country||!address.line1||!s.customer_details?.email||s.consent?.terms_of_service!=="accepted")return null;}}
+  if(live){if((!isCart&&s.metadata.brick_checkout_version!=="1")||!/^\d{1,8}$/.test(s.metadata.brick_subtotal||"")||!/^\d{1,8}$/.test(s.metadata.brick_shipping||"")||!["stripe_tax","no_collection_confirmed"].includes(s.metadata.brick_tax_mode))return null;amount=Number(s.metadata.brick_subtotal);shipping=Number(s.metadata.brick_shipping);tax=s.total_details?.amount_tax;if(amount<=0||!Number.isSafeInteger(tax)||tax<0||s.total_details?.amount_discount!==0)return null;if(s.metadata.brick_tax_mode==="no_collection_confirmed"&&(tax!==0||s.automatic_tax?.enabled!==false))return null;if(s.metadata.brick_tax_mode==="stripe_tax"&&(s.automatic_tax?.enabled!==true||(s.status==="complete"&&s.automatic_tax?.status!=="complete")))return null;if(s.status==="complete"&&s.payment_status==="paid"){const address=(s.collected_information?.shipping_details||s.shipping_details)?.address;if(address?.country!==s.metadata.shipping_country||!address.line1||!s.customer_details?.email||s.consent?.terms_of_service!=="accepted")return null;}}
+  if(isCart&&(items.reduce((n,x)=>n+x.quantity*x.unitAmount,0)!==amount||items.reduce((n,x)=>n+x.quantity*x.unitShipping,0)!==shipping||items.map(x=>x.id+":"+x.service).join(",")!==s.metadata.brick_shipping_service))return null;
   if(!Number.isSafeInteger(s.amount_subtotal)||!Number.isSafeInteger(s.amount_total)||!Number.isSafeInteger(s.total_details?.amount_shipping)||s.amount_subtotal!==amount||s.total_details.amount_shipping!==shipping||s.amount_total!==amount+shipping+tax)return null;
-  return {reference:"BE-"+s.id.slice(-12).toUpperCase(),product:q.name,subtotal:s.amount_subtotal,shipping:s.total_details.amount_shipping,...(live?{tax,shippingReview:!!shippingMismatch(s),shippingService:s.metadata.brick_shipping_service||""}:{}),total:s.amount_total,currency:s.currency,country:s.metadata.shipping_country,state:s.status==="complete"&&s.payment_status==="paid"?(live&&s.metadata.brick_fulfillment==="cancelled"?"cancelled":"paid"):s.status==="expired"?"expired":s.status==="complete"?"pending":"incomplete",test:!providerLive};
+  return {reference:"BE-"+s.id.slice(-12).toUpperCase(),product:q.name,items:items||[{id:product,name:q.name,quantity:1,unitAmount:amount,unitShipping:shipping,service:s.metadata.brick_shipping_service||""}],quantity:items?items.reduce((n,x)=>n+x.quantity,0):1,subtotal:s.amount_subtotal,shipping:s.total_details.amount_shipping,...(live?{tax,shippingReview:!!shippingMismatch(s),shippingService:s.metadata.brick_shipping_service||""}:{}),total:s.amount_total,currency:s.currency,country:s.metadata.shipping_country,state:s.status==="complete"&&s.payment_status==="paid"?(live&&s.metadata.brick_fulfillment==="cancelled"?"cancelled":"paid"):s.status==="expired"?"expired":s.status==="complete"?"pending":"incomplete",test:!providerLive};
 }
 async function stripeRead(stripeFetch,key,path){
   const response=await stripeFetch("https://api.stripe.com/v1/"+path,{method:"GET",redirect:"manual",headers:stripeHeaders(key),signal:AbortSignal.timeout(15000)});
@@ -289,7 +337,7 @@ async function customerConfirmation(order,env){
  return notifyConfirmation({...order,manageUrl},env);
 }
 function customerView(order,eligible,locked=false,review=""){
- return {test:!providerLive,reference:order.reference,product:order.product,total:order.total,currency:order.currency,fulfillment:order.fulfillment,carrier:order.carrier,tracking:order.tracking,refundStatus:order.refundStatus||"",canCancel:eligible,underReview:locked,review};
+ return {test:!providerLive,reference:order.reference,product:order.product,items:order.items,quantity:order.quantity,total:order.total,currency:order.currency,fulfillment:order.fulfillment,carrier:order.carrier,tracking:order.tracking,refundStatus:order.refundStatus||"",canCancel:eligible,underReview:locked,review};
 }
 async function customerManage(request,env,stripeFetch){
  if(request.method!=="POST")return json({error:"Method not allowed"},405);
@@ -391,7 +439,7 @@ async function adminOrders(request,env,stripeFetch){
    return json({test:!providerLive,review:await paymentReview(session,stripeFetch,key)});
   }
   if(input?.action==="update"){
-   if(!validSessionId(input.id)||!["ready_to_pack","packed","shipped"].includes(input.fulfillment)||typeof input.carrier!=="string"||typeof input.tracking!=="string"||input.carrier.length>80||input.tracking.length>120||/[\r\n]/.test(input.carrier+input.tracking))return json({error:"Invalid shipping details"},400);
+   if(!validSessionId(input.id)||!["ready_to_pack","packed","shipped"].includes(input.fulfillment)||typeof input.carrier!=="string"||typeof input.tracking!=="string"||input.carrier.length>80||input.tracking.length>480||/[\r\n]/.test(input.carrier+input.tracking))return json({error:"Invalid shipping details"},400);
    if(input.fulfillment==="shipped"&&(!input.carrier.trim()||!input.tracking.trim()))return json({error:"Carrier and tracking number required"},400);
    const token=live?crypto.randomUUID():null;
    if(live&&!await mutation(env,input.id,"begin",token))return json({error:"Order locked; reconcile before fulfillment."},409);
@@ -400,6 +448,7 @@ async function adminOrders(request,env,stripeFetch){
    const current=adminOrder(session,env.ORDER_ACCESS_EMAIL);
    if(session.id!==input.id||!current)return json({error:live?"No verified paid order":"No verified paid test order"},404);
    if(live&&(current.state!=="paid"||current.fulfillment==="cancelled"||current.fulfillment==="shipped"&&input.fulfillment!=="shipped"))return json({error:"Cancelled or shipped orders cannot be reopened."},409);
+   if(live&&current.quantity>1&&input.fulfillment==="shipped"){const tracking=input.tracking.split(",").map(x=>x.trim());if(tracking.length!==current.quantity||new Set(tracking).size!==tracking.length||tracking.some(x=>!x||x.length>45||!/^[A-Za-z0-9-]+$/.test(x)))return json({error:"Enter one unique tracking number per parcel, separated by commas."},400);}
    if(input.fulfillment==="packed"||input.fulfillment==="shipped"){const review=await paymentReview(session,stripeFetch,key);if(review.state!=="clear")return json({error:"Fulfillment blocked: "+review.reason},409);}
    hold=live;
    const response=await stripeFetch("https://api.stripe.com/v1/checkout/sessions/"+encodeURIComponent(input.id),{method:"POST",redirect:"manual",headers:{...stripeHeaders(key),"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({"metadata[brick_fulfillment]":input.fulfillment,"metadata[brick_carrier]":input.carrier.trim(),"metadata[brick_tracking]":input.tracking.trim()}),signal:AbortSignal.timeout(15000)});
@@ -429,19 +478,19 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
    }
    if(p===prefix+"/confirmation")return confirmation(request,env,stripeFetch);
    if(p===prefix+"/options"&&request.method==="GET")return json({...options(env),build:LIVE_BUILD,missing:Object.entries(launchChecks(env)).filter(([,ok])=>!ok).map(([name])=>({restrictedKey:"STRIPE_SANDBOX_KEY (restricted rk_test_ key)",webhook:"STRIPE_SANDBOX_WEBHOOK_SECRET (whsec_ signing secret)",rateLimitReady:"Cloudflare rate-limit bindings"}[name]||name))});
-   if(p===prefix+"/session"){ /* use shared checkout creation below */ }
-   else if(request.method==="GET"&&["/sandbox",page,"/checkout-sandbox.js","/order-desk-sandbox","/order-desk-sandbox.js"].includes(p)){
-    const isDesk=p.startsWith("/order-desk-sandbox"),isJs=p.endsWith(".js");
+   if(p===prefix+"/session"||p===prefix+"/quote"){ /* use shared checkout creation below */ }
+   else if(request.method==="GET"&&["/sandbox","/sandbox-cart","/cart-sandbox.js",page,"/checkout-sandbox.js","/order-desk-sandbox","/order-desk-sandbox.js"].includes(p)){
+    const isDesk=p.startsWith("/order-desk-sandbox"),isJs=p.endsWith(".js"),isCart=["/sandbox","/sandbox-cart","/cart-sandbox.js"].includes(p);
     let body;
     if(isDesk){
      body=isJs?liveDeskJs:liveDeskHtml;
      body=body.replaceAll("/api/checkout-live/","/api/checkout-sandbox/").replaceAll("/order-desk-live","/order-desk-sandbox").replaceAll("data.test!==false","data.test!==true").replaceAll("d.test!==false","d.test!==true");
-     if(!isJs)body=body.replace("Order management","SANDBOX — Order management").replace("</main>",'<p>TEST ONLY — no real payment or shipment. <a href="/checkout-sandbox.html">Open sandbox checkout</a></p></main>');
+     if(!isJs)body=body.replace("Order management","SANDBOX — Order management").replace("</main>",'<p>TEST ONLY — no real payment or shipment. <a href="/sandbox">Open sandbox cart</a></p></main>');
     }else{
-     const asset=await env.ASSETS.fetch(new Request(ORDER_ORIGIN+(isJs?"/checkout-live.js":"/checkout-live.html")));
+     const asset=await env.ASSETS.fetch(new Request(ORDER_ORIGIN+(isCart?(isJs?"/cart.js":"/cart.html"):(isJs?"/checkout-live.js":"/checkout-live.html"))));
      if(!asset.ok)return json({error:"Sandbox asset unavailable"},502);
-     body=(await asset.text()).replaceAll("/api/checkout-live/","/api/checkout-sandbox/").replaceAll("/checkout-live.js","/checkout-sandbox.js").replaceAll("order.test!==false","order.test!==true").replaceAll("data.test!==false","data.test!==true").replaceAll("reply.test!==false","reply.test!==true").replaceAll("q.test!==false","q.test!==true").replace('status.textContent="Online orders are not open yet.";','status.textContent="Sandbox not ready: "+(data.missing?.join("; ")||"check sandbox configuration");');
-     if(!isJs)body=body.replace("Order Brick ECU","SANDBOX — TEST ONLY").replace("Brick ECU · Preorder","TEST ONLY — No real money").replace("Brick ECU · Order","TEST ONLY — Sandbox order").replace("</main>",'<p><a href="/order-desk-sandbox">Sandbox order dashboard</a></p></main>');
+     body=(await asset.text()).replaceAll("/api/checkout-live/","/api/checkout-sandbox/").replaceAll("/checkout-live.js","/checkout-sandbox.js").replaceAll("/cart.js","/cart-sandbox.js").replaceAll("/checkout-live.html","/checkout-sandbox.html").replaceAll("/cart.html","/sandbox-cart").replaceAll("brick-cart-live-v1","brick-cart-sandbox-v1").replaceAll("order.test!==false","order.test!==true").replaceAll("data.test!==false","data.test!==true").replaceAll("reply.test!==false","reply.test!==true").replaceAll("q.test!==false","q.test!==true").replace('status.textContent="Online orders are not open yet.";','status.textContent="Sandbox not ready: "+(data.missing?.join("; ")||"check sandbox configuration");');
+     if(!isJs)body=body.replace("Order Brick ECU","SANDBOX — TEST ONLY").replace("Shopping cart","Sandbox shopping cart").replace("Brick ECU · Store","TEST ONLY — No real money").replace("Brick ECU · Preorder","TEST ONLY — No real money").replace("Brick ECU · Order","TEST ONLY — Sandbox order").replace("</main>",'<p><a href="/order-desk-sandbox">Sandbox order dashboard</a></p></main>');
     }
     return new Response(body,{headers:{"content-type":isJs?"text/javascript; charset=utf-8":"text/html; charset=utf-8","cache-control":"private, no-store","x-robots-tag":"noindex, nofollow","referrer-policy":"no-referrer","content-security-policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"}});
    }else return json({error:"Not found"},404);
@@ -477,8 +526,10 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
    const limit=await checkoutRateLimit(request,env,"quote");if(limit)return limit;
    if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||""))return json({error:"JSON required"},415);
    let input;try{input=await readSmallJson(request);}catch{return json({error:"Invalid request"},400);}
-   if(!input||Object.keys(input).sort().join(",")!=="country,postal,product")return json({error:"Invalid request fields"},400);
-   const q=await currentQuote(input,env,carrierFetch);return q?json({test:!providerLive,...q}):json({error:"No tracked shipping quote available for this destination."},422);
+   if(!input||!["country,postal,product","country,items,postal"].includes(Object.keys(input).sort().join(",")))return json({error:"Invalid request fields"},400);
+   const items=Object.hasOwn(input,"items")?cartItems(input.items):null;
+   if(Object.hasOwn(input,"items")&&!items)return json({error:"Invalid cart; maximum 10 units."},400);
+   const q=items?await cartQuote(items,input.country,input.postal,env,carrierFetch):await currentQuote(input,env,carrierFetch);return q?json({test:!providerLive,...q}):json({error:"No tracked shipping quote available for this destination."},422);
   }
   if(url.pathname!==prefix+"/session") return json({error:"Not found"},404);
   if(request.method!=="POST") return json({error:"Method not allowed"},405);
@@ -492,21 +543,26 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
   if(!(providerLive?/^(?:rk|sk)_live_[A-Za-z0-9]+$/:/^rk_test_[A-Za-z0-9]+$/).test(key)) return json({error:live?"Live payment configuration invalid. No payment created.":"STRIPE_TEST_KEY binding exists but is not a valid restricted test key format. No payment created."},503);
   let input;
   try {input=await readSmallJson(request);} catch {return json({error:"Invalid request"},400);}
-  if(!input||Array.isArray(input)||typeof input!=="object"||(live&&input.country!=="CA"?Object.keys(input).sort().join(",")!=="country,postal,product,requestId,service,shipping":Object.keys(input).sort().join(",")!=="country,product,requestId")) return json({error:"Invalid request fields"},400);
+  if(!input||Array.isArray(input)||typeof input!=="object")return json({error:"Invalid request fields"},400);
+  const isCart=live&&Object.hasOwn(input,"items"),items=isCart?cartItems(input.items):null;
+  const expected=live&&input.country!=="CA"?(isCart?"country,items,postal,requestId,service,shipping":"country,postal,product,requestId,service,shipping"):(isCart?"country,items,requestId":"country,product,requestId");
+  if(Object.keys(input).sort().join(",")!==expected||isCart&&!items)return json({error:"Invalid request fields or cart (maximum 10 units)"},400);
   if(typeof input.requestId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.requestId)) return json({error:"Invalid request ID"},400);
   let verified=null;
+  if(isCart)verified=await cartQuote(items,input.country,input.postal,env,carrierFetch);
+  if(isCart&&!verified)return json({error:"No tracked shipping quote available. No payment created."},422);
   if(live&&input.country!=="CA"){
-   verified=await currentQuote(input,env,carrierFetch);
+   if(!isCart)verified=await currentQuote(input,env,carrierFetch);
    if(!verified)return json({error:"No tracked shipping quote available. No payment created."},422);
    if(verified.shipping!==input.shipping||verified.service!==input.service)return json({error:"Shipping price changed. Request a fresh quote before continuing.",code:"quote_changed"},409);
   }
-  const params=checkoutParams(input.product,input.country,url.origin,env,verified);
+  const params=isCart?cartParams(items,input.country,url.origin,env,verified):checkoutParams(input.product,input.country,url.origin,env,verified);
   if(!params) return json({error:"Unsupported product or destination; other destinations require an individual quote."},400);
   try {
     const response=await stripeFetch("https://api.stripe.com/v1/checkout/sessions",{
       method:"POST",redirect:"manual",
       headers:{authorization:"Bearer "+key,"stripe-version":STRIPE_VERSION,"content-type":"application/x-www-form-urlencoded",
-        "idempotency-key":"brickecu-"+mode+"-"+input.product+"-"+input.country+"-"+input.requestId},
+        "idempotency-key":"brickecu-"+channel+"-"+(isCart?items.map(x=>x.id+x.quantity).join("-"):input.product)+"-"+input.country+"-"+input.requestId},
       body:params,signal:AbortSignal.timeout(15000)
     });
     if(response.status>=300&&response.status<400) return json({error:"Stripe returned an unexpected redirect; blocked without forwarding credentials.",stripeStatus:response.status},502);
@@ -550,7 +606,7 @@ export async function productionRequest(request,env,stripeFetch,accessFetch,carr
   if(request.method!=="GET")return json({error:"Method not allowed"},405);
   return json({build:LIVE_BUILD,enabled:env.SANDBOX_ENABLED==="true",keyConfigured:typeof env.STRIPE_SANDBOX_KEY==="string"&&/^rk_test_[A-Za-z0-9]+$/.test(env.STRIPE_SANDBOX_KEY.trim()),webhookConfigured:typeof env.STRIPE_SANDBOX_WEBHOOK_SECRET==="string"&&env.STRIPE_SANDBOX_WEBHOOK_SECRET.startsWith("whsec_"),rateLimitReady:typeof env.CHECKOUT_QUOTE_LIMIT?.limit==="function"&&typeof env.CHECKOUT_SESSION_LIMIT?.limit==="function",deployment:env.CF_VERSION_METADATA?.id??null});
  }
- if(/^\/api\/checkout-sandbox(?:\/|$)/i.test(path)||["/sandbox","/checkout-sandbox.html","/checkout-sandbox.js","/order-desk-sandbox","/order-desk-sandbox.js"].includes(path)){
+ if(/^\/api\/checkout-sandbox(?:\/|$)/i.test(path)||["/sandbox","/sandbox-cart","/cart-sandbox.js","/checkout-sandbox.html","/checkout-sandbox.js","/order-desk-sandbox","/order-desk-sandbox.js"].includes(path)){
   if(env.SANDBOX_ENABLED!=="true"){
    if(url.origin===ORDER_ORIGIN&&path==="/sandbox"&&await orderAccessResult(request,env,accessFetch)==="OK")return json({error:"Sandbox disabled in active Worker",build:LIVE_BUILD,statusURL:ORDER_ORIGIN+"/sandbox-status"},503);
    return json({error:"Not found"},404);

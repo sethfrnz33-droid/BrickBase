@@ -1,9 +1,11 @@
 "use strict";
 (async function(){
- const form=document.querySelector("#checkout-form"),product=document.querySelector("#checkout-product"),country=document.querySelector("#checkout-country"),total=document.querySelector("#checkout-total"),status=document.querySelector("#checkout-status"),submit=document.querySelector("#checkout-submit");
+ const form=document.querySelector("#checkout-form"),summary=document.querySelector("#checkout-items"),country=document.querySelector("#checkout-country"),total=document.querySelector("#checkout-total"),status=document.querySelector("#checkout-status"),submit=document.querySelector("#checkout-submit");
  const money=new Intl.NumberFormat("en-CA",{style:"currency",currency:"CAD",currencyDisplay:"code"});
  const names=new Intl.DisplayNames(["en"],{type:"region"});
- let data,requestId=null,busy=false,quote=null,quoteVersion=0;
+ let data,requestId=null,busy=false,quote=null,quoteVersion=0,items={};
+ const cartKey="brick-cart-live-v1";
+ const loadCart=()=>{try{const raw=JSON.parse(localStorage.getItem(cartKey)||"{}");return raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{};}catch{return {};}};
  const postal=document.querySelector("#checkout-postal"),postalRow=document.querySelector("#checkout-postal-row"),quoteButton=document.querySelector("#checkout-quote");
  const result=new URL(location.href).searchParams.get("result");
  if(result==="returned"){
@@ -24,39 +26,46 @@
      const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=label;dd.textContent=value;details.append(dt,dd);
     }
     details.hidden=false;retry.hidden=order.state==="paid"||order.state==="cancelled";
+    if(order.state==="paid"){try{const submitted=JSON.parse(sessionStorage.getItem(cartKey+"-submitted")||"null");if(submitted&&JSON.stringify(loadCart())===JSON.stringify(submitted))localStorage.removeItem(cartKey);sessionStorage.removeItem(cartKey+"-submitted");}catch{}}
    }catch(e){heading.textContent="Payment verification unavailable";message.textContent=e.message;retry.hidden=false;}
   }
   retry.addEventListener("click",verify);await verify();return;
  }
  if(result==="cancelled")status.textContent="Checkout cancelled.";
- function display(p,shipping,service){total.textContent="Product "+money.format(p.amount/100)+" + "+service+" "+money.format(shipping/100)+" = "+money.format((p.amount+shipping)/100)+" (before applicable tax)";}
+ const itemRows=()=>data.products.filter(p=>items[p.id]).map(p=>({...p,quantity:items[p.id]}));
+ const subtotal=()=>itemRows().reduce((n,p)=>n+p.amount*p.quantity,0);
+ function display(shipping,service){total.textContent="Subtotal "+money.format(subtotal()/100)+" + "+service+" "+money.format(shipping/100)+" = "+money.format((subtotal()+shipping)/100)+" (before applicable tax)";}
  function update(){
-  requestId=null;quote=null;quoteVersion++;const p=data.products.find(x=>x.id===product.value),region=data.regions.find(x=>x.codes.includes(country.value));postalRow.hidden=country.value!=="US";postal.required=country.value==="US";quoteButton.hidden=country.value==="CA";quoteButton.disabled=busy;submit.disabled=true;
-  if(!p||!region){total.textContent="Choose a destination";return;}
-  if(country.value==="CA"){const shipping=region.shipping[p.id];if(!Number.isSafeInteger(shipping)||shipping<=0){total.textContent="Shipping unavailable.";return;}display(p,shipping,"flat-rate shipping");submit.disabled=busy;return;}
-  total.textContent="Product "+money.format(p.amount/100)+" — request a live tracked shipping quote.";
+  requestId=null;quote=null;quoteVersion++;const region=data.regions.find(x=>x.codes.includes(country.value));postalRow.hidden=country.value!=="US";postal.required=country.value==="US";quoteButton.hidden=country.value==="CA";quoteButton.disabled=busy;submit.disabled=true;
+  if(!itemRows().length||!region){total.textContent="Add products to your cart and choose a destination.";return;}
+  if(country.value==="CA"){const rows=itemRows();if(rows.some(p=>!Number.isSafeInteger(region.shipping[p.id])||region.shipping[p.id]<=0)){total.textContent="Shipping unavailable.";return;}display(rows.reduce((n,p)=>n+region.shipping[p.id]*p.quantity,0),"per-unit flat-rate shipping");submit.disabled=busy;return;}
+  total.textContent="Subtotal "+money.format(subtotal()/100)+" — request a live tracked shipping quote.";
  }
  async function getQuote(){
   if(busy||country.value==="CA")return;
   if(country.value==="US"&&!/^\d{5}(?:-\d{4})?$/.test(postal.value.trim())){status.textContent="Enter a valid US ZIP code.";return;}
   const version=++quoteVersion;quote=null;requestId=null;submit.disabled=true;quoteButton.disabled=true;status.textContent="Requesting live Canada Post rates…";
   try{
-   const response=await fetch("/api/checkout-live/quote",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({product:product.value,country:country.value,postal:country.value==="US"?postal.value.trim():""}),cache:"no-store"});
+   const response=await fetch("/api/checkout-live/quote",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({items,country:country.value,postal:country.value==="US"?postal.value.trim():""}),cache:"no-store"});
    const q=await response.json();if(version!==quoteVersion)return;if(!response.ok||q.test!==false||!Number.isSafeInteger(q.shipping)||q.shipping<=0)throw Error(q.error||"Shipping quote unavailable.");
-   quote=q;const p=data.products.find(x=>x.id===product.value);display(p,q.shipping,q.serviceName);status.textContent=country.value==="US"?"Use the same ZIP code in Stripe. A changed ZIP will hold shipment for review.":"Tracked shipping quote ready; import duties or taxes may apply.";submit.disabled=false;
+   quote=q;display(q.shipping,q.serviceName);status.textContent=country.value==="US"?"Use the same ZIP code in Stripe. A changed ZIP will hold shipment for review.":"Tracked shipping quote ready; import duties or taxes may apply.";submit.disabled=false;
   }catch(e){if(version===quoteVersion)status.textContent=e.message;}finally{if(version===quoteVersion)quoteButton.disabled=false;}
  }
 
  try {
   const response=await fetch("/api/checkout-live/options",{cache:"no-store"});if(!response.ok)throw Error();data=await response.json();if(data.test!==false)throw Error();if(!data.available){status.textContent="Online orders are not open yet.";return;}
-  for(const p of data.products)product.add(new Option(p.name,p.id));
-  const requested=new URL(location.href).searchParams.get("product");if(data.products.some(p=>p.id===requested))product.value=requested;
+  const saved=loadCart(),requested=new URL(location.href).searchParams.get("product");
+  for(const p of data.products){const n=saved[p.id];if(Number.isSafeInteger(n)&&n>0&&n<=10)items[p.id]=n;}
+  if(!Object.keys(items).length&&data.products.some(p=>p.id===requested))items[requested]=1;
+  if(Object.values(items).reduce((n,x)=>n+x,0)>10)items={};
+  summary.replaceChildren();for(const p of itemRows()){const row=document.createElement("div");row.className="cart-summary-row";const name=document.createElement("span"),price=document.createElement("strong");name.textContent=p.quantity+" × "+p.name;price.textContent=money.format(p.amount*p.quantity/100);row.append(name,price);summary.append(row);}
+  if(!Object.keys(items).length)summary.textContent="Your cart is empty.";
   for(const r of data.regions){if(!r.codes.length)continue;const group=document.createElement("optgroup");group.label=r.codes.length===1?names.of(r.codes[0]):r.label;for(const code of r.codes.slice().sort((a,b)=>names.of(a).localeCompare(names.of(b))))group.append(new Option(names.of(code),code));country.append(group);}
-  product.disabled=country.disabled=false;update();
+  country.disabled=false;update();
  }catch{status.textContent="Checkout is temporarily unavailable.";return;}
- product.addEventListener("change",update);country.addEventListener("change",update);postal.addEventListener("input",update);quoteButton.addEventListener("click",getQuote);
- form.addEventListener("submit",async e=>{e.preventDefault();if(busy||submit.disabled||country.value!=="CA"&&!quote)return;busy=true;submit.disabled=true;product.disabled=country.disabled=postal.disabled=quoteButton.disabled=true;status.textContent="Opening secure Stripe checkout…";requestId=requestId||crypto.randomUUID();
- try {const response=await fetch("/api/checkout-live/session",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({product:product.value,country:country.value,requestId,...(country.value==="CA"?{}:{postal:country.value==="US"?postal.value.trim():"",service:quote.service,shipping:quote.shipping})})});const reply=await response.json();if(!response.ok||reply.test!==false){if(reply.code==="quote_changed"){quote=null;requestId=null;}throw Error(reply.error||"Checkout unavailable");}const url=new URL(reply.url);if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com"||url.port||url.username||url.password)throw Error("Unexpected checkout destination");location.assign(url.href);}
- catch(e){status.textContent=e.message;busy=false;submit.disabled=country.value!=="CA"&&!quote;product.disabled=country.disabled=postal.disabled=quoteButton.disabled=false;}
+ country.addEventListener("change",update);postal.addEventListener("input",update);quoteButton.addEventListener("click",getQuote);
+ form.addEventListener("submit",async e=>{e.preventDefault();if(busy||submit.disabled||country.value!=="CA"&&!quote)return;busy=true;submit.disabled=true;country.disabled=postal.disabled=quoteButton.disabled=true;status.textContent="Opening secure Stripe checkout…";requestId=requestId||crypto.randomUUID();
+ try {const response=await fetch("/api/checkout-live/session",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({items,country:country.value,requestId,...(country.value==="CA"?{}:{postal:country.value==="US"?postal.value.trim():"",service:quote.service,shipping:quote.shipping})})});const reply=await response.json();if(!response.ok||reply.test!==false){if(reply.code==="quote_changed"){quote=null;requestId=null;}throw Error(reply.error||"Checkout unavailable");}const url=new URL(reply.url);if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com"||url.port||url.username||url.password)throw Error("Unexpected checkout destination");try{sessionStorage.setItem(cartKey+"-submitted",JSON.stringify(loadCart()));}catch{}location.assign(url.href);}
+ catch(e){status.textContent=e.message;busy=false;submit.disabled=!itemRows().length||country.value!=="CA"&&!quote;country.disabled=postal.disabled=quoteButton.disabled=false;}
  });
 })();
