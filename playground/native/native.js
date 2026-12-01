@@ -15,7 +15,7 @@ function views(){if(memory&&(!sharedView||sharedView.buffer!==memory.buffer)){sh
 function read(k){return sharedView?Atomics.load(sharedView,(base+off[k])>>2):0;}
 function write(k,v){if(sharedView)Atomics.store(sharedView,(base+off[k])>>2,v);}
 function report(msg){status.textContent=msg;log.textContent=(log.textContent+msg+'\n').slice(-24000);}
-function fail(msg){mode.textContent='Error';mode.className='bad';report(msg);$('restart').disabled=false;}
+function fail(msg){if(typeof intro!=='undefined'&&!intro.hidden)closeIntro();mode.textContent='Error';mode.className='bad';report(msg);$('restart').disabled=false;}
 const clamp=v=>Math.max(-1,Math.min(1,v));
 function touch(e,down){if(read('status')!==2)return;const r=lower.getBoundingClientRect();const x=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));write('x',Math.round((0.1+0.8*x)*65534-32767));write('y',Math.round((0.5+0.5*y)*65534-32767));if(down!==undefined)write('touch',down?1:0);}
 lower.addEventListener('pointerdown',e=>{if(pointer!==null||read('status')!==2||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();lower.focus();pointer=e.pointerId;lower.setPointerCapture(pointer);touch(e,true);});
@@ -61,12 +61,18 @@ function frame(now){
  }
  requestAnimationFrame(frame);
 }
+const intro=$('intro-overlay'),introVideo=$('intro-video');let introAvailable=false,introSkipped=false;
+function closeIntro(){introSkipped=true;introVideo.pause();intro.hidden=true;}
+$('intro-skip').onclick=closeIntro;introVideo.addEventListener('ended',closeIntro);introVideo.addEventListener('error',closeIntro);
+window.addEventListener('keydown',e=>{if(!intro.hidden&&['KeyX','Escape','Enter'].includes(e.code)){e.preventDefault();e.stopImmediatePropagation();closeIntro();}},true);
+async function checkIntro(){try{const r=await fetch('./intro.webm',{method:'HEAD'});introAvailable=r.ok&&/video\//i.test(r.headers.get('content-type')||'');if(introAvailable&&!introSkipped)introVideo.src='./intro.webm';}catch{}}
+function playIntro(){if(!introAvailable||introSkipped)return;intro.hidden=false;introVideo.play().catch(closeIntro);}
 let warmCore=null;function preloadCore(){if(!warmCore){warmCore=import('../browser/core.mjs');warmCore.catch(()=>{warmCore=null;});}return warmCore;}
 let warmWorker=null;function preloadWorker(){if(!warmWorker){warmWorker=new Worker('./native-worker.js?v=14',{type:'module'});warmWorker.onerror=()=>{warmWorker?.terminate();warmWorker=null;};}return warmWorker;}
 let warmRom=null;function preloadRom(){if(!warmRom&&manifest?.guestSha256){warmRom=checkedFile('./homebrew/BrickTunerSuite.3dsx?v='+manifest.guestSha256,manifest.guestSha256);warmRom.catch(()=>{warmRom=null;});}return warmRom;}
 async function checkedFile(path,sha){const r=await fetch(path,{cache:'force-cache'});if(!r.ok)throw Error('Missing '+path+' (HTTP '+r.status+')');const b=await r.arrayBuffer();if(sha){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');if(hash!==sha)throw Error('Native executable verification failed');}return b;}
 async function boot(){
- if(worker)return;start.disabled=true;report('Loading native emulator and compiled executable…');
+ if(worker)return;start.disabled=true;playIntro();report('Loading native emulator and compiled executable…');
  try{
   if(!crossOriginIsolated||typeof SharedArrayBuffer==='undefined')throw Error('This browser or deployment does not support cross-origin-isolated WebAssembly threads.');
   const romPromise=preloadRom();
@@ -167,4 +173,4 @@ $('stim-play').onclick=()=>{if(driving){stopDrive();return;}if($('stim-profile')
 $('stim-enable').onchange=()=>{if(!$('stim-enable').checked)stopDrive();sendStim();};
 for(const [id,v] of Object.entries({idle:[850,35,3,14.7,1,87,29,13.8,30],cruise:[2800,65,25,14.7,1,87,31,13.8,55],pull:[6500,180,100,12,.82,92,45,13.6,125],stop:[0,100,0,14.7,1,87,29,12.5,0]}))$('stim-'+id).onclick=()=>{stopDrive();driveElapsed=0;$('stim-profile').value='manual';$('stim-enable').checked=true;setStim(v);};
 $('restart').onclick=()=>location.reload();start.onclick=boot;
-(async()=>{try{const r=await fetch('./manifest.json',{cache:'no-store'});if(!r.ok)throw Error('Build has not been published');manifest=await r.json();if(!manifest.ready||manifest.offlineOnly!==true||manifest.emulatorCommit!=='4e7b35f99338ca0f5be579e2819ca40c32b8d70b')throw Error('Verified build unavailable');start.disabled=false;preloadRom();preloadCore();if(crossOriginIsolated&&typeof SharedArrayBuffer!=='undefined')preloadWorker();status.textContent='Ready — '+manifest.sourceCommit.slice(0,8)+' native build.';if(manifest.stimProtocol!==2){$('stim-status').textContent='Live simulator unavailable in this executable revision.';for(const el of document.querySelectorAll('.engine-stim input,.engine-stim button,.engine-stim select'))el.disabled=true;}}catch(e){status.textContent=e.message;}})();
+(async()=>{try{const r=await fetch('./manifest.json',{cache:'no-store'});if(!r.ok)throw Error('Build has not been published');manifest=await r.json();if(!manifest.ready||manifest.offlineOnly!==true||manifest.emulatorCommit!=='4e7b35f99338ca0f5be579e2819ca40c32b8d70b')throw Error('Verified build unavailable');start.disabled=false;checkIntro();preloadRom();preloadCore();if(crossOriginIsolated&&typeof SharedArrayBuffer!=='undefined')preloadWorker();status.textContent='Ready — '+manifest.sourceCommit.slice(0,8)+' native build.';if(manifest.stimProtocol!==2){$('stim-status').textContent='Live simulator unavailable in this executable revision.';for(const el of document.querySelectorAll('.engine-stim input,.engine-stim button,.engine-stim select'))el.disabled=true;}}catch(e){status.textContent=e.message;}})();

@@ -56,9 +56,20 @@ try{
   if(manifest.traceProtocol){
    await page.locator('#map-open').click();
    await page.waitForFunction(()=>document.querySelector('#native-trace')?.dataset.valid==='1'&&Math.abs(Number(document.querySelector('#native-trace')?.dataset.x)-850)<1,{},{timeout:90000});
+   // The trace mailbox is not enough: verify the actual upper LCD contains the native cream crosshair.
+   // This fixture is a 4x4 grid: map_geometry uses x=47, y=11, cw=87.5, ch=46.
+   const visibleCursor=()=>{const el=document.querySelector('#native-trace'),cv=document.querySelector('#upper-screen'),ctx=cv.getContext('2d');
+    const x=Number(el.dataset.px),y=Number(el.dataset.py);if(!Number.isFinite(x)||!Number.isFinite(y))return false;
+    const data=ctx.getImageData(0,0,cv.width,cv.height).data,scale=cv.width/400;
+    const white=(x,y)=>{const i=(Math.round(y*scale)*cv.width+Math.round(x*scale))*4;return data[i]>225&&data[i+1]>225&&data[i+2]>225;};
+    for(const vx of [x,3-x])for(const vy of [y,3-y]){const cx=47+(vx+.5)*87.5,cy=11+(vy+.5)*46;
+      if([-5,-3,0,3,5].every(d=>white(cx+d,cy)&&white(cx,cy+d)))return true;}
+    return false;};
+   await page.waitForFunction(visibleCursor,{},{timeout:30000});
    const old=await page.locator('#native-trace').getAttribute('data-py');
    await page.locator('#stim-cruise').click();
    await page.waitForFunction(old=>{const e=document.querySelector('#native-trace');return e.dataset.valid==='1'&&Math.abs(Number(e.dataset.x)-2800)<1&&Math.abs(Number(e.dataset.y)-65)<.1&&e.dataset.py!==old;},old,{timeout:90000});
+   await page.waitForFunction(visibleCursor,{},{timeout:30000});
    console.log('Native fuel-table trace moved through conditional INI axes. FPS:',await page.locator('#fps').textContent());
    await page.locator('#stim-idle').click();
   }
