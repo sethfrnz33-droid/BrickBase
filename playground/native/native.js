@@ -1,3 +1,4 @@
+import {readMsq,encodeMsq,loadPreview} from '../msq.mjs';
 const $=id=>document.getElementById(id),canvas=$('screen'),start=$('demo'),status=$('game-status'),log=$('log'),mode=$('s-status');
 const upper=$('upper-screen'),lower=$('lower-screen'),upperCtx=upper.getContext('2d',{alpha:false}),lowerCtx=lower.getContext('2d',{alpha:false});
 upperCtx.imageSmoothingEnabled=false;lowerCtx.imageSmoothingEnabled=false;
@@ -59,11 +60,13 @@ async function boot(){
  if(worker)return;start.disabled=true;report('Loading native emulator and compiled executable…');
  try{
   if(!crossOriginIsolated||typeof SharedArrayBuffer==='undefined')throw Error('This browser or deployment does not support cross-origin-isolated WebAssembly threads.');
-  let p={};try{p=JSON.parse(sessionStorage.getItem('brickos-native-preview-v1')||'{}');}catch{}
+  let p={};try{p=JSON.parse(sessionStorage.getItem('brickos-native-preview-v1')||'null')||await loadPreview()||{};}catch{}
   const selected=$('brick-ini').files[0];if(selected){if(selected.size>2097152)throw Error('INI exceeds 2 MiB');p={raw:await selected.text()};}
-  if(!p.raw){const r=await fetch('../sample.ini');if(!r.ok)throw Error('Sample INI unavailable');p={raw:await r.text(),demo:true};}
+  const tune=$('brick-msq').files[0];if(tune)p.msq=await readMsq(tune);
+  if(!p.raw){const r=await fetch('../sample.ini');if(!r.ok)throw Error('Sample INI unavailable');p={...p,raw:await r.text(),demo:true};}
   if(typeof p.raw!=='string'||new TextEncoder().encode(p.raw).length>2097152)throw Error('Invalid INI');
   let bytes=null,pages=[];try{const {buildTsDefinition,parseTsReplayFixture}=await import('../browser/core.mjs');const d=buildTsDefinition(p.raw,p.flags||{}),n=d.protocol.outputSize;if(Number.isSafeInteger(n)&&n>0&&n<=3072&&!Object.keys(p.flags||{}).length){if(p.fixture){const c=parseTsReplayFixture(p.fixture);if(c.signature===d.protocol.signature&&c.output.length===n){bytes=new Uint8Array(c.output);let total=0;for(const [page,data] of c.pages){if(page>=1&&page<=64&&data.length<=2097152&&total+data.length<=4194304){pages.push({page,data:new Uint8Array(data)});total+=data.length;}}}}else{bytes=null; /* native ECU model generates live values from INI fields */}}}catch{}
+  if(p.msq){if(Object.keys(p.flags||{}).length)throw Error('Native MSQ preview does not yet support project flag overrides');const result=encodeMsq(p.raw,p.flags||{},p.msq,{native:true});if(!result.imported)throw Error('No MSQ constants could be mapped to the native INI');pages=[...result.pages].map(([page,data])=>({page,data}));$('tune-status').textContent=p.msq.name+' — '+result.imported+' / '+result.total+' imported, '+Object.keys(result.errors).length+' unresolved; '+result.missing.length+' INI fields not imported.';}
   const rom=await checkedFile('./homebrew/BrickTunerSuite.3dsx',manifest.guestSha256);if(new TextDecoder().decode(new Uint8Array(rom,0,4))!=='3DSX')throw Error('Invalid guest executable');
   const sw=new URLSearchParams(location.search).has('sw')||!canvas.transferControlToOffscreen;let target=null;if(!sw){try{target=canvas.transferControlToOffscreen();}catch{}}
   if(!target)ctx=canvas.getContext('2d',{willReadFrequently:true});

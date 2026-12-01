@@ -11,3 +11,5 @@ Run the `Publish verified native 3DS preview` workflow in BrickBase with the suc
 
 ## Local ECU simulation
 The website-only guest adapter uses parsed native INI metadata to serve ephemeral calibration pages, table axes and live samples. Matching capture page bytes may replace synthetic pages; synthetic data is not an actual tune. Physical transport and ECU commands remain disabled. Local edits do not affect any ECU, and restarting discards them. The device build is not modified.
+
+MSQ files are parsed in the browser (no upload), require an exact matching signature, and are mapped to bounded simulator pages using INI field types, offsets, array dimensions, byte order, scaling and bit labels. Import results report unresolved/missing fields; non-imported values are not verified tune values. R70 native and TS replay conversion conventions differ, so their encodings are kept separate. No live ECU commands are introduced.

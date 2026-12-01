@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {encodeMsq} from '../playground/msq.mjs';
+const raw='[MegaTune]\nsignature="test"\n[Constants]\nendianness=little\nnPages=1\npageSize=12\npage=1\nx=scalar,U16,0,"V",0.5,2,0,100,1\na=array,S16,2,[2x2],"",1,0,-100,100,0\nb=bits,U08,10,[0:1],"Off","On","Other"\nc=bits,U08,10,[2:3],"A","B","C"\n[OutputChannels]\nochBlockSize=4\nrpm=scalar,U16,0,"rpm",1,0';
+const msq={signature:'test',constants:[{key:'x',text:'12',units:'V'},{key:'a',text:'1 -2 3 4',rows:'2',cols:'2'},{key:'b',text:'"On"'},{key:'c',text:'"C"'},{key:'unknown',text:'5'}]};
+const ts=encodeMsq(raw,{},msq),native=encodeMsq(raw,{},msq,{native:true});
+assert.equal(ts.imported,4);assert.equal(native.imported,4);assert.ok(ts.errors.unknown);
+assert.deepEqual([...ts.pages.get(1)],[22,0,1,0,254,255,3,0,4,0,9,0]);
+assert.deepEqual([...native.pages.get(1)],[20,0,1,0,254,255,3,0,4,0,9,0]);
+assert.throws(()=>encodeMsq(raw,{}, {...msq,signature:'wrong'}),/signature/);
+console.log('MSQ scalar, signed array, bitfield overlap, conversion and signature tests passed');
