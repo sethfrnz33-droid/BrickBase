@@ -17,13 +17,13 @@
     if(!sessionId)throw Error("This checkout link has no order reference. Contact Brick ECU before paying again.");
     const response=await fetch("/api/checkout-live/confirmation",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({sessionId}),cache:"no-store"});
     const order=await response.json();if(!response.ok||order.test!==false)throw Error(order.error||"Payment could not be verified.");
-    heading.textContent=order.state==="paid"?"Thank you for your order!":order.state==="pending"?"Payment pending":"Payment not completed";
-    message.textContent=order.state==="paid"?(order.shippingReview?"Payment received, but your shipping ZIP differs from the quote. Shipment is on hold; contact Brick ECU before paying again.":"Your payment was verified successfully. Keep this reference for your preorder."):order.state==="pending"?"Stripe is still processing your payment. Do not pay again.":"Stripe has not confirmed payment for this order.";
+    heading.textContent=order.state==="cancelled"?"Order cancelled":order.state==="paid"?"Thank you for your order!":order.state==="pending"?"Payment pending":"Payment not completed";
+    message.textContent=order.state==="cancelled"?"This order was cancelled. Check your refund status with Brick ECU or Stripe; do not pay again.":order.state==="paid"?(order.shippingReview?"Payment received, but your shipping ZIP differs from the quote. Shipment is on hold; contact Brick ECU before paying again.":"Your payment was verified successfully. Keep this reference for your preorder."):order.state==="pending"?"Stripe is still processing your payment. Do not pay again.":"Stripe has not confirmed payment for this order.";
     details.replaceChildren();
-    for(const [label,value] of [["Order reference",order.reference],["Product",order.product],["Destination",names.of(order.country)],["Product price",money.format(order.subtotal/100)],["Shipping",money.format(order.shipping/100)],["Tax",money.format((order.tax||0)/100)],["Total",money.format(order.total/100)],["Payment",order.state==="paid"?"Verified":order.state]]){
+    for(const [label,value] of [["Order reference",order.reference],["Product",order.product],["Destination",names.of(order.country)],["Product price",money.format(order.subtotal/100)],["Shipping",money.format(order.shipping/100)],["Tax",money.format((order.tax||0)/100)],["Total",money.format(order.total/100)],["Payment",order.state==="paid"?"Verified":order.state==="cancelled"?"Cancelled":order.state]]){
      const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=label;dd.textContent=value;details.append(dt,dd);
     }
-    details.hidden=false;retry.hidden=order.state==="paid";
+    details.hidden=false;retry.hidden=order.state==="paid"||order.state==="cancelled";
    }catch(e){heading.textContent="Payment verification unavailable";message.textContent=e.message;retry.hidden=false;}
   }
   retry.addEventListener("click",verify);await verify();return;

@@ -260,3 +260,5 @@ test("owner cancellation is gated, refunds full amount once and blocks fulfillme
  assert.equal((await productionRequest(req({action:"update",id,fulfillment:"shipped",carrier:"Canada Post",tracking:"TEST"}),cfg,stripe,accessFetch)).status,409);
  assert.equal(refunds,1);
 });
+
+test("generated private order desk JavaScript parses",async()=>{const {liveDeskJs}=await import("../checkout/order-desk-assets.mjs");assert.doesNotThrow(()=>new Function(liveDeskJs));});

@@ -12,3 +12,5 @@ Confirmed support email: brickecu@gmail.com. Confirm legal seller name, mailing 
 - Checkout: publish approved terms and refund/privacy policy, configure Stripe terms link and receipts, and verify customer consent and accessible contract/receipt details.
 
 Shipping preparation: owner identified Summerland post office near Nesters as drop-off; V0H 1Z0 is the provisional rating origin, not an approved return address. Packed weights and carton measurements remain provisional pending physical verification.
+
+Owner-confirmed refund workflow added to private order desk. It remains disabled until the separate restricted refund key and explicit enable switch are configured and tested. Requests are still verified by the owner via email; public self-service cancellation, automatic refund-status reconciliation and manual durable-lock recovery UI are not yet implemented.
