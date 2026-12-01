@@ -213,7 +213,7 @@ async function adminOrders(request,env,stripeFetch){
      return good?.type==="brick.internal.signature_check"&&!bad?"local_signature_ok":"failed";
    }catch{return "failed";}};
    const [stripe,gmail,webhookSignature]=await Promise.all([checkStripe(),gmailHealth(env),checkSignature()]);
-   return json({stripe,gmail,webhookSignature,notificationStorage:!!env.SHIPPING_NOTIFICATIONS,providerDeliveryVerified:env.LIVE_WEBHOOK_VERIFIED==="true"});
+   return json({test:false,stripe,gmail,webhookSignature,notificationStorage:!!env.SHIPPING_NOTIFICATIONS,providerDeliveryVerified:env.LIVE_WEBHOOK_VERIFIED==="true"});
  }
  const key=keyFor(env);if(!key)return json({error:live?"Live Stripe is not connected yet. No live orders can be retrieved.":"Test key missing"},503);
  try{
