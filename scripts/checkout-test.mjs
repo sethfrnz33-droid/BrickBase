@@ -273,7 +273,7 @@ test("private preflight separates refund key presence and enable switch without 
 });
 
 test("store prices match live checkout and Canadian shipping remains unchanged",async()=>{
- const cfg={LIVE_ALLOWED_COUNTRIES:"CA",LIVE_TAX_MODE:"no_collection_confirmed"};
+ const cfg={LIVE_ALLOWED_COUNTRIES:"CA",LIVE_TAX_MODE:"no_collection_confirmed",STRIPE_LIVE_KEY:"rk_live_mock",STRIPE_LIVE_WEBHOOK_SECRET:"whsec_mock",LIVE_WEBHOOK_VERIFIED:"true",LIVE_TERMS_APPROVED:"true",LIVE_SHIPPING_RATES_VERIFIED:"true",CHECKOUT_QUOTE_LIMIT:{limit:async()=>({success:true})},CHECKOUT_SESSION_LIMIT:{limit:async()=>({success:true})},LIVE_CHECKOUT_ENABLED:"true"};
  const res=await productionRequest(new Request(origin+"/api/checkout-live/options"),cfg);
  const data=await res.json();
  assert.equal(data.products.find(p=>p.id==="brickos").amount,12900);
