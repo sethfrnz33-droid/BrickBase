@@ -29,6 +29,8 @@ try{
  const layout=await page.evaluate(()=>{const a=document.querySelector('.console').getBoundingClientRect(),b=document.querySelector('.engine-stim').getBoundingClientRect();return {side:b.left>=a.right-1,aligned:Math.abs(a.top-b.top)<12};});assert.ok(layout.side&&layout.aligned,JSON.stringify(layout));
  const fixture=await readFile(resolve(root,'playground/sample.ini'),'utf8');
  assert.match(fixture,/\[Menu\]\s*menuDialog\s*=\s*main\b/i,'Native demo must declare its main menu');
+ const mixtureFixture=fixture.replace('ochBlockSize = 12','ochBlockSize = 14').replace('rpmK = { rpm / 1000 }','lambda = scalar, U16, 12, "", 0.001, 0\nrpmK = { rpm / 1000 }');
+ await page.locator('#brick-ini').setInputFiles({name:'mixture-test.ini',mimeType:'text/plain',buffer:Buffer.from(mixtureFixture)});
  await page.locator('#demo').click();
  await page.waitForFunction(()=>document.querySelector('#s-status')?.classList.contains('good')&&Number(document.querySelector('#s-frames')?.textContent)>15,{},{timeout:180000});
  await page.waitForFunction(()=>{const c=document.querySelector('#screen'),ctx=c.getContext('2d');if(!ctx)return false;const d=ctx.getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=32)if(d[i]+d[i+1]+d[i+2]>80)n++;return n>100;},{},{timeout:60000});
@@ -54,6 +56,14 @@ try{
   await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===4200,{},{timeout:30000});
   await page.locator('#stim-stop').click();
   await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===0,{},{timeout:30000});
+  await page.locator('#stim-afr').fill('12');
+  await page.waitForFunction(()=>Math.abs(Number(document.querySelector('#stim-readback [data-channel="afr"]')?.dataset.value)-12)<.01&&Math.abs(Number(document.querySelector('#stim-readback [data-channel="lambda"]')?.dataset.value)-12/14.7)<.001,{},{timeout:30000});
+  await page.locator('#stim-stoich').fill('10');
+  await page.locator('#stim-stoich').press('Tab');
+  await page.waitForFunction(()=>Math.abs(Number(document.querySelector('#stim-readback [data-channel="afr"]')?.dataset.value)-8.2)<.01&&Math.abs(Number(document.querySelector('#stim-readback [data-channel="lambda"]')?.dataset.value)-.82)<.001,{},{timeout:30000});
+  await page.locator('#stim-stoich').fill('14.7');
+  await page.locator('#stim-stoich').press('Tab');
+  console.log('Native AFR and lambda linked, including adjustable stoichiometric AFR.');
   await page.locator('#stim-profile').selectOption('track');
   await page.locator('#stim-play').click();
   await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)>4000,{},{timeout:30000});

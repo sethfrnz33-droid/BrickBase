@@ -83,8 +83,27 @@ async function boot(){
 const stimDefs=[
  ['rpm','RPM',0,9000,50,850,'rpm'],['map','MAP',15,300,1,35,'kPa'],['tps','Throttle',0,100,1,3,'%'],['afr','AFR',9,20,.1,14.7,''],['lambda','Lambda',.65,1.4,.01,1,''],['clt','Coolant',-20,130,1,87,'°C'],['iat','Intake air',-20,100,1,29,'°C'],['battery','Battery',9,16,.1,13.8,'V'],['load','Engine load',0,200,1,30,'%']
 ];
-const stimInputs=stimDefs.map(([id,label,min,max,step,initial,unit])=>{const box=document.createElement('div');box.className='stim-channel';const l=document.createElement('label');l.htmlFor='stim-'+id;l.append(document.createTextNode(label));const output=document.createElement('output');output.htmlFor=l.htmlFor;l.append(output);const input=document.createElement('input');input.type='range';input.id=l.htmlFor;input.min=min;input.max=max;input.step=step;input.value=initial;const display=()=>output.textContent=Number(input.value).toFixed(step<1?(step===.01?2:1):0)+(unit?' '+unit:'');input.addEventListener('input',()=>{display();stopDrive();sendStim();});box.append(l,input);$('stim-grid').append(box);display();return {input,display};});
-function stimPacket(){return [$('stim-enable').checked?1:0,...stimInputs.map(x=>Number(x.input.value))];}
+let stoichAFR=14.7;
+const stimInputs=stimDefs.map(([id,label,min,max,step,initial,unit])=>{
+ const box=document.createElement('div');box.className='stim-channel';
+ const l=document.createElement('label');l.htmlFor='stim-'+id;l.append(document.createTextNode(label));
+ const output=document.createElement('output');output.htmlFor=l.htmlFor;l.append(output);
+ const input=document.createElement('input');input.type=id==='lambda'?'hidden':'range';input.id=l.htmlFor;
+ if(id!=='lambda'){input.min=min;input.max=max;input.step=step;}input.value=initial;
+ const display=()=>output.textContent=Number(input.value).toFixed(id==='lambda'?3:step<1?(step===.01?2:1):0)+(unit?' '+unit:'');
+ if(id!=='lambda')input.addEventListener('input',()=>{stopDrive();$('stim-profile').value='manual';driveElapsed=0;if(id==='afr')syncMixture();display();sendStim();});
+ box.append(l,input);if(id==='lambda'){const hint=document.createElement('span');hint.className='mixture-derived';hint.textContent='Calculated from AFR';box.append(hint);}
+ $('stim-grid').append(box);display();return {input,display};
+});
+function syncMixture(){stimInputs[4].input.value=String(Number(stimInputs[3].input.value)/stoichAFR);stimInputs[3].display();stimInputs[4].display();}
+function setMixtureRange(){const afr=stimInputs[3].input;afr.min=String(Math.floor(stoichAFR*.6*10)/10);afr.max=String(Math.ceil(stoichAFR*1.4*10)/10);}
+setMixtureRange();syncMixture();
+$('stim-stoich').addEventListener('change',()=>{
+ const n=Number($('stim-stoich').value);
+ if(!Number.isFinite(n)||n<5||n>20){$('stim-stoich').value=String(stoichAFR);return;}
+ const lambda=Number(stimInputs[3].input.value)/stoichAFR;stoichAFR=n;setMixtureRange();stimInputs[3].input.value=String(lambda*stoichAFR);syncMixture();sendStim();
+});
+function stimPacket(){const values=stimInputs.map(x=>Number(x.input.value));values[4]=values[3]/stoichAFR;return [$('stim-enable').checked?1:0,...values];}
 let stimSent=0;
 const aliases=[['rpm','engineSpeed','RPMValue','engineRpm'],['map','mapValue','manifoldPressure','mapFast','mapSlow','manifoldAbsolutePressure'],['tps','TPSValue','tps1','throttlePosition','throttlePos','pedalPosition'],['afr','AFRValue','afr1','afr2','airFuelRatio'],['lambda','lambda1','lambda2'],['clt','coolant','coolantTemperature','cltValue'],['iat','intake','mat','intakeAirTemperature','iatValue'],['batteryVoltage','VBatt','battery','batt'],['fuelLoad','ignitionLoad','ignLoad','engineLoad','load','veLoad','fuelingLoad']];
 const bindingSelects=[];
@@ -107,7 +126,7 @@ function showStimAck(text){
 }
 setInterval(()=>{if(worker&&memory&&manifest?.stimProtocol===2&&stimSent&&performance.now()-(stimAckAt||stimSent)>3500)$('stim-status').textContent='Native telemetry acknowledgement stalled; input is not confirmed.';},1000);
 let driving=false,driveStarted=0,driveElapsed=0,lastDriveTick=0;
-function setStim(v){v.forEach((x,i)=>{stimInputs[i].input.value=x;stimInputs[i].display();});sendStim();}
+function setStim(v){v.forEach((x,i)=>{if(i===4)return;stimInputs[i].input.value=i===3?x*stoichAFR/14.7:x;stimInputs[i].display();});syncMixture();sendStim();}
 function stopDrive(){driving=false;$('stim-play').textContent='Play drive';$('stim-play').setAttribute('aria-pressed','false');$('stim-clock').textContent='Manual / paused';}
 function driveTick(now){
  if(driving&&now-lastDriveTick>=1000/30){
