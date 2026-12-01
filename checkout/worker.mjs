@@ -2,6 +2,7 @@ import {gmailConfigured,gmailHealth,notifyShipping,notifyPacking,notifyConfirmat
 export {ShippingNotification} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs,deskCss,liveDeskHtml,liveDeskJs} from "./order-desk-assets.mjs";
+const LIVE_BUILD = "connection-check-v3";
 const JSON_HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex"};
 const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
 // Separate test and live credentials, APIs, webhooks and dashboards. Live creation fails closed.
@@ -200,7 +201,7 @@ async function adminOrders(request,env,stripeFetch){
  if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||""))return json({error:"JSON required"},415);
  let input;try{input=await readSmallJson(request);}catch{return json({error:"Invalid request"},400);}
  if(input?.action==="gmail_status")return json({test:!live,configured:gmailConfigured(env)&&!!env.SHIPPING_NOTIFICATIONS,storage:!!env.SHIPPING_NOTIFICATIONS,health:await gmailHealth(env)});
- if(live&&input?.action==="preflight")return json({test:false,checks:launchChecks(env),available:available(env),shippingDraft:approvedRates(env)});
+ if(live&&input?.action==="preflight")return json({test:false,checks:launchChecks(env),available:available(env),shippingDraft:approvedRates(env),build:LIVE_BUILD,deployment:env.CF_VERSION_METADATA?.id??null});
  if(live&&input?.action==="connection_check"){
    const stripeKey=keyFor(env),secret=webhookSecret(env);
    const checkStripe=async()=>{if(!stripeKey)return "missing";try{const list=await stripeRead(stripeFetch,stripeKey,"checkout/sessions?limit=1");return Array.isArray(list.data)?"connected":"unexpected_response";}catch{return "failed";}};
@@ -213,7 +214,7 @@ async function adminOrders(request,env,stripeFetch){
      return good?.type==="brick.internal.signature_check"&&!bad?"local_signature_ok":"failed";
    }catch{return "failed";}};
    const [stripe,gmail,webhookSignature]=await Promise.all([checkStripe(),gmailHealth(env),checkSignature()]);
-   return json({test:false,stripe,gmail,webhookSignature,notificationStorage:!!env.SHIPPING_NOTIFICATIONS,providerDeliveryVerified:env.LIVE_WEBHOOK_VERIFIED==="true"});
+   return json({test:false,build:LIVE_BUILD,stripe,gmail,webhookSignature,notificationStorage:!!env.SHIPPING_NOTIFICATIONS,providerDeliveryVerified:env.LIVE_WEBHOOK_VERIFIED==="true"});
  }
  const key=keyFor(env);if(!key)return json({error:live?"Live Stripe is not connected yet. No live orders can be retrieved.":"Test key missing"},503);
  try{
@@ -296,7 +297,7 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
   if(!url.pathname.startsWith(prefix+"/")) return env.ASSETS.fetch(request);
   if(url.pathname===prefix+"/options"&&request.method==="GET") return json(options(env));
   if(url.pathname===prefix+"/status"&&request.method==="GET") {
-    if(live)return json({available:available(env),testOnly:false});
+    if(live)return json({available:available(env),testOnly:false,build:LIVE_BUILD});
     const value=env.STRIPE_TEST_KEY;
     const state=typeof value!=="string"||!value.trim()?"missing":/^rk_test_[A-Za-z0-9]+$/.test(value.trim())?"present":"invalid_format";
     return json({build:"private-order-desk-v20",deployment:env.CF_VERSION_METADATA?.id??null,testKeyBinding:state,testOnly:true});
