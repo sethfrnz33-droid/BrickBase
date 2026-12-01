@@ -16,6 +16,7 @@ self.onmessage=async({data})=>{
     const sd='/gaemboy/3ds/saves/Azahar/sdmc';mkdir(FS,sd+'/BrickECU');mkdir(FS,sd+'/3ds');
     FS.writeFile(sd+'/3ds/dspfirm.cdc',new Uint8Array(1024));
     FS.writeFile(sd+'/BrickECU/ecu.ini',data.ini);
+    let total=0;for(const p of data.pages||[]){if(Number.isInteger(p.page)&&p.page>=1&&p.page<=64&&p.data instanceof Uint8Array&&p.data.length<=2097152&&total+p.data.length<=4194304){FS.writeFile(sd+'/BrickECU/website-page-'+p.page+'.bin',p.data);total+=p.data.length;}}
     if(data.bytes instanceof Uint8Array&&data.bytes.length&&data.bytes.length<=3072)FS.writeFile(sd+'/BrickECU/website-live.bin',data.bytes);
    }]
   });

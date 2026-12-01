@@ -63,14 +63,14 @@ async function boot(){
   const selected=$('brick-ini').files[0];if(selected){if(selected.size>2097152)throw Error('INI exceeds 2 MiB');p={raw:await selected.text()};}
   if(!p.raw){const r=await fetch('../sample.ini');if(!r.ok)throw Error('Sample INI unavailable');p={raw:await r.text(),demo:true};}
   if(typeof p.raw!=='string'||new TextEncoder().encode(p.raw).length>2097152)throw Error('Invalid INI');
-  let bytes=null;try{const {buildTsDefinition,parseTsReplayFixture}=await import('../browser/core.mjs');const d=buildTsDefinition(p.raw,p.flags||{}),n=d.protocol.outputSize;if(Number.isSafeInteger(n)&&n>0&&n<=3072&&!Object.keys(p.flags||{}).length){if(p.fixture){const c=parseTsReplayFixture(p.fixture);if(c.signature===d.protocol.signature&&c.output.length===n)bytes=new Uint8Array(c.output);}else{bytes=new Uint8Array(n);if(p.demo&&n===12){const dv=new DataView(bytes.buffer);[2450,480,1420,184,870,290].forEach((v,i)=>dv.setUint16(i*2,v,true));}}}}catch{}
+  let bytes=null,pages=[];try{const {buildTsDefinition,parseTsReplayFixture}=await import('../browser/core.mjs');const d=buildTsDefinition(p.raw,p.flags||{}),n=d.protocol.outputSize;if(Number.isSafeInteger(n)&&n>0&&n<=3072&&!Object.keys(p.flags||{}).length){if(p.fixture){const c=parseTsReplayFixture(p.fixture);if(c.signature===d.protocol.signature&&c.output.length===n){bytes=new Uint8Array(c.output);let total=0;for(const [page,data] of c.pages){if(page>=1&&page<=64&&data.length<=2097152&&total+data.length<=4194304){pages.push({page,data:new Uint8Array(data)});total+=data.length;}}}}else{bytes=null; /* native ECU model generates live values from INI fields */}}}catch{}
   const rom=await checkedFile('./homebrew/BrickTunerSuite.3dsx',manifest.guestSha256);if(new TextDecoder().decode(new Uint8Array(rom,0,4))!=='3DSX')throw Error('Invalid guest executable');
   const sw=new URLSearchParams(location.search).has('sw')||!canvas.transferControlToOffscreen;let target=null;if(!sw){try{target=canvas.transferControlToOffscreen();}catch{}}
   if(!target)ctx=canvas.getContext('2d',{willReadFrequently:true});
-  worker=new Worker('./native-worker.js',{type:'module'});
+  worker=new Worker('./native-worker.js?v=3',{type:'module'});
   worker.onerror=e=>fail('Emulator worker failed: '+e.message);
   worker.onmessage=({data})=>{if(data.type==='error')fail(data.message);else if(data.type==='log'){log.textContent=(log.textContent+data.line+'\n').slice(-24000);}else if(data.type==='ready'){if(data.size!==360){fail('Incompatible emulator shared-memory ABI');return;}memory=data.memory;base=data.base;lastProgress=performance.now();requestAnimationFrame(frame);}};
-  worker.postMessage({type:'boot',rom,ini:p.raw,bytes,canvas:target},target?[rom,target]:[rom]);$('restart').disabled=false;lower.focus();
+  worker.postMessage({type:'boot',rom,ini:p.raw,bytes,pages,canvas:target},target?[rom,target]:[rom]);$('restart').disabled=false;lower.focus();
  }catch(e){fail(String(e.message||e));if(!worker)start.disabled=false;}
 }
 $('restart').onclick=()=>location.reload();start.onclick=boot;

@@ -8,3 +8,6 @@ For updates, run the native preview workflow on the active INI development branc
 
 ## Verified website publication
 Run the `Publish verified native 3DS preview` workflow in BrickBase with the successful BrickOS build run ID. Its only cross-repository credential is the repository secret `BRICKOS_ARTIFACT_READ_TOKEN` (fine-grained token restricted to BrickOS, Actions read-only). The website workflow verifies the artifact, boots the native executable in Chromium, checks the framebuffer and exercises controls, and commits only the verified public assets. It never copies private source or changes the checkout settings. If the secret or boot check is missing, publication fails closed.
+
+## Local ECU simulation
+The website-only guest adapter uses parsed native INI metadata to serve ephemeral calibration pages, table axes and live samples. Matching capture page bytes may replace synthetic pages; synthetic data is not an actual tune. Physical transport and ECU commands remain disabled. Local edits do not affect any ECU, and restarting discards them. The device build is not modified.
