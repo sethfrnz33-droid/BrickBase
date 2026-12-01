@@ -31,6 +31,30 @@ async function gatewayDiagnostic(res){
  }catch{}
  return {reason,...(transactionId?{transactionId}:{})};
 }
+// Only surface bounded validation details in the protected, read-only price preview.
+async function priceDiagnostic(res,secrets){
+ const copy=res.clone(), diagnostic=await gatewayDiagnostic(res);
+ if(res.status!==400&&res.status!==422)return diagnostic;
+ try{
+  const raw=(await copy.text()).slice(0,16384);
+  let data;try{data=JSON.parse(raw);}catch{return diagnostic;}
+  const messages=[];
+  function visit(node,depth=0){
+   if(depth>5||messages.length>=8||!node||typeof node!=="object")return;
+   if(Array.isArray(node)){for(const entry of node.slice(0,12))visit(entry,depth+1);return;}
+   for(const [key,value] of Object.entries(node)){
+    if(typeof value==="string"&&/^(message|error_description|description|detail|title|code|errorCode|field|path|instancePath|schemaPath|reason|error)$/i.test(key))messages.push(value);
+    else if(value&&typeof value==="object"&&/^(error|errors|fault|faults|details|violations|messages|invalidParams|validationErrors)$/i.test(key))visit(value,depth+1);
+   }
+  }
+  visit(data);
+  let detail=messages.join(" · ");
+  for(const secret of secrets.filter(v=>typeof v==="string"&&v.length>0).sort((a,b)=>b.length-a.length))detail=detail.split(secret).join("[redacted]");
+  detail=detail.replace(/Bearer\s+\S+|Basic\s+\S+|[A-Za-z0-9_-]{24,}(?:\.[A-Za-z0-9_-]+)*/gi,"[redacted]").replace(/[\u0000-\u001f\u007f]/g," ").slice(0,500);
+  if(detail)diagnostic.reason+=" · "+detail;
+ }catch{}
+ return diagnostic;
+}
 async function ratingServices(auth,env,fetcher){
  if(auth.state!=="authorized")return {state:"not_checked"};
  try{
@@ -73,7 +97,7 @@ export async function canadaPostRatePreview(input,env,fetcher=fetchDefault){
   const headers={accept:"application/json","content-type":"application/json","accept-language":"en-CA",authorization:"Bearer "+auth.token};
   const platform=read(env,"CANADAPOST_PLATFORM_ID");if(platform)headers["platform-id"]=platform;
   const res=await fetcher(base+"/rating/v1/prices",{method:"POST",redirect:"manual",headers,body:JSON.stringify({mailingScenario:scenario}),signal:AbortSignal.timeout(15000)});
-  if(!res.ok)return {state:"price_request_rejected",http:res.status,...await gatewayDiagnostic(res)};
+  if(!res.ok)return {state:"price_request_rejected",http:res.status,...await priceDiagnostic(res,[auth.token,rp.id,rp.secret,pair(env,"CANADAPOST").id,pair(env,"CANADAPOST").secret,platform,customer,postal,input.postal])};
   const data=await res.json();
   const list=Array.isArray(data?.quotes)?data.quotes:Array.isArray(data?.priceQuotes?.priceQuote)?data.priceQuotes.priceQuote:null;
   if(!list)return {state:"unrecognized_price_response",http:res.status};
