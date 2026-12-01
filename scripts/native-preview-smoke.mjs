@@ -37,8 +37,17 @@ try{
  console.log('Separate native screen crops and physical aspect ratios verified:',JSON.stringify(geometry));
  const msqTest=await page.evaluate(async()=>{const {parseMsq,encodeMsq}=await import('/playground/msq.mjs');const raw=await (await fetch('/playground/sample.ini')).text();const tune=parseMsq('<msq><versionInfo signature="BrickOS playground example"/><page number="0"><constant name="demoGain">42</constant></page></msq>');const r=encodeMsq(raw,{},tune,{native:true});return {imported:r.imported,first:r.pages.get(1)?.[0]};});assert.deepEqual(msqTest,{imported:1,first:42});
  const before=Number(await page.locator('#s-frames').textContent());
+ await page.keyboard.down('KeyE');await page.waitForFunction(()=>document.querySelector('#shoulder-combo').dataset.held==='true');await page.keyboard.up('KeyE');await page.waitForFunction(()=>document.querySelector('#shoulder-combo').dataset.held==='false');
  await page.keyboard.press('ArrowDown');await page.keyboard.press('x');
  await page.waitForFunction(n=>Number(document.querySelector('#s-frames')?.textContent)>n+10,before,{timeout:60000});
+ const manifest=JSON.parse(await readFile(resolve(root,'playground/native/manifest.json'),'utf8'));
+ if(manifest.stimProtocol===2){
+  await page.locator('#stim-idle').click();
+  await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===850,{},{timeout:90000});
+  await page.locator('#stim-cruise').click();
+  await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===2800&&Number(document.querySelector('#stim-readback [data-channel="map"]')?.dataset.value)===65,{},{timeout:90000});
+  console.log('Native telemetry readback verified: RPM 850 -> 2800, MAP 65 kPa.');
+ }
  await page.screenshot({path:'native-preview-smoke.png',fullPage:true});
  console.log('Native executable booted, rendered a nonblank framebuffer and continued emulating after input.');
 }finally{await browser?.close();server.close();}

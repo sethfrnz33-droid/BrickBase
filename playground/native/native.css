@@ -39,3 +39,5 @@
 .launch select{background:#11191f;border:1px solid #52616d;border-radius:6px;padding:8px;color:inherit}
 @container(max-width:650px){.control-deck{position:static;inset:auto;height:auto;margin:16px 6px 0}.left,.right{height:auto;display:flex;gap:10px;align-items:center}.left .stick,.left .dpad,.right .cross,.right .stick{margin:0}.right .cross,.right .stick{order:0}}
 @media(max-width:520px){.stim-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stim-head{align-items:flex-start;flex-direction:column;gap:10px}.stim-actions label{margin-left:0}}
+
+.stim-bindings,.stim-readback{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:12px}.stim-bindings label{display:grid;gap:4px;font-size:.8rem}.stim-bindings select{width:100%;min-width:0;background:#11191f;color:inherit;border:1px solid #52616d;padding:6px;border-radius:4px}.stim-readback div{font: .75rem monospace;color:#9ceab4;overflow-wrap:anywhere}.console #shoulder-combo[data-held=true]{background:#f5c84c;color:#111}
