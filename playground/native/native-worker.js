@@ -9,7 +9,7 @@ self.onmessage=async({data})=>{
  if(data.type==='stim'){pendingStim=data.values;pendingBindings=data.bindings;pendingSeq=data.seq;if(runtime){stimWrite(runtime.FS,pendingStim,pendingBindings,pendingSeq);self.postMessage({type:'stim-written',seq:pendingSeq});}return;}if(started||data.type!=='boot')return;started=true;pendingStim=data.stim;pendingBindings=data.bindings;pendingSeq=data.seq;
  try{
   if(!(data.rom instanceof ArrayBuffer)||typeof data.ini!=='string'||new TextEncoder().encode(data.ini).length>2097152)throw Error('Invalid preview data');
-  const args=['/rom/BrickTunerSuite.3dsx'];if(!data.canvas)args.push('--sw');else if(data.scale===2)args.push('--opt=citra_resolution_factor=2');
+  const cpu=[50,75,100].includes(data.cpu)?data.cpu:100;const args=['/rom/BrickTunerSuite.3dsx','--opt=citra_cpu_clock_percentage='+cpu,'--opt=citra_is_new_3ds=disabled'];if(!data.canvas)args.push('--sw');else args.push('--opt=citra_resolution_factor='+(data.scale===2?2:1));
   let lines=0;
   const log=line=>{if(lines++<500)self.postMessage({type:'log',line:String(line).slice(0,500)});};
   const m=await createGaemboy3DS({

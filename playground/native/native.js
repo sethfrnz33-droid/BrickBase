@@ -57,12 +57,12 @@ function frame(now){
    const sw=canvas.width,sh=canvas.height;if(sw&&sh){const uw=sw,uh=sh/2,lw=Math.round(sw*.8);if(upper.width!==uw||upper.height!==uh){upper.width=uw;upper.height=uh;upperCtx.imageSmoothingEnabled=false;}if(lower.width!==lw||lower.height!==uh){lower.width=lw;lower.height=uh;lowerCtx.imageSmoothingEnabled=false;}upperCtx.drawImage(canvas,0,0,sw,uh,0,0,uw,uh);lowerCtx.drawImage(canvas,sw/10,uh,sw*.8,uh,0,0,lw,uh);frameSeq=seq;}
   }}
   if(count!==lastCount){lastCount=count;lastProgress=now;if(mode.className!=='good'){mode.textContent='Running';mode.className='good';}if(status.textContent!=='Native app running locally — use the controls.')status.textContent='Native app running locally — use the controls.';}else if(lastProgress&&now-lastProgress>10000){status.textContent='Emulation is slow or stalled. Try software rendering or restart.';}
-  if(now-lastUIRefresh>=250){lastUIRefresh=now;$('s-frames').textContent=String(count);$('fps').textContent=sharedData.getFloat32(base+off.fps,true).toFixed(1)+' fps';}
+  if(now-lastUIRefresh>=125){lastUIRefresh=now;$('s-frames').textContent=String(count);const fps=sharedData.getFloat32(base+off.fps,true),ms=sharedData.getFloat32(base+60,true);$('fps').textContent=fps.toFixed(1)+' fps'+(Number.isFinite(ms)&&ms>0?' · '+ms.toFixed(0)+' ms/frame':'');}
  }
  requestAnimationFrame(frame);
 }
 let warmCore=null;function preloadCore(){if(!warmCore){warmCore=import('../browser/core.mjs');warmCore.catch(()=>{warmCore=null;});}return warmCore;}
-let warmWorker=null;function preloadWorker(){if(!warmWorker){warmWorker=new Worker('./native-worker.js?v=13',{type:'module'});warmWorker.onerror=()=>{warmWorker?.terminate();warmWorker=null;};}return warmWorker;}
+let warmWorker=null;function preloadWorker(){if(!warmWorker){warmWorker=new Worker('./native-worker.js?v=14',{type:'module'});warmWorker.onerror=()=>{warmWorker?.terminate();warmWorker=null;};}return warmWorker;}
 let warmRom=null;function preloadRom(){if(!warmRom&&manifest?.guestSha256){warmRom=checkedFile('./homebrew/BrickTunerSuite.3dsx?v='+manifest.guestSha256,manifest.guestSha256);warmRom.catch(()=>{warmRom=null;});}return warmRom;}
 async function checkedFile(path,sha){const r=await fetch(path,{cache:'force-cache'});if(!r.ok)throw Error('Missing '+path+' (HTTP '+r.status+')');const b=await r.arrayBuffer();if(sha){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');if(hash!==sha)throw Error('Native executable verification failed');}return b;}
 async function boot(){
@@ -83,7 +83,7 @@ async function boot(){
   worker=preloadWorker();warmWorker=null;
   worker.onerror=e=>fail('Emulator worker failed: '+e.message);
   worker.onmessage=({data})=>{if(data.type==='error')fail(data.message);else if(data.type==='log'){log.textContent=(log.textContent+data.line+'\n').slice(-24000);}else if(data.type==='stim-ack'){showStimAck(data.ack);}else if(data.type==='stim-written'){stimInFlight=false;flushStim();}else if(data.type==='trace'){showTrace(data.trace);}else if(data.type==='ready'){if(data.size!==360){fail('Incompatible emulator shared-memory ABI');return;}memory=data.memory;base=data.base;views();lastProgress=performance.now();$('stim-status').textContent=manifest.stimProtocol===2?'Waiting for native ECU telemetry acknowledgement…':'This published executable does not support live engine controls.';sendStim();$('map-open').disabled=!manifest.traceProtocol;requestAnimationFrame(frame);}};
-  $('setup-panel').open=false;worker.postMessage({type:'boot',rom,ini:p.raw,bytes,pages,canvas:target,scale:target?Number($('render-scale').value):1,stim:stimPacket(),bindings:stimBindings(),seq:++stimSequence},target?[rom,target]:[rom]);$('restart').disabled=false;lower.focus();
+  worker.postMessage({type:'boot',rom,ini:p.raw,bytes,pages,canvas:target,scale:target?Number($('render-scale').value):1,cpu:Number($('cpu-clock').value),stim:stimPacket(),bindings:stimBindings(),seq:++stimSequence},target?[rom,target]:[rom]);$('restart').disabled=false;lower.focus();
  }catch(e){fail(String(e.message||e));if(!worker)start.disabled=false;}
 }
 const stimDefs=[
@@ -140,7 +140,7 @@ let mapSerial=0;
 function populateMaps(d){const sel=$('map-select');sel.replaceChildren();for(const r of d.sections.get('tableeditor')||[]){if(r.key.toLowerCase()!=='table')continue;const a=r.value.split(',').map(x=>x.trim().replace(/^"|"$/g,''));if(/^[A-Za-z_][A-Za-z0-9_.$]{0,78}$/.test(a[0]))sel.add(new Option(a[2]||a[0],a[0]));}const ve=[...sel.options].find(o=>/^ve table$|^demo ve table$/i.test(o.text));if(ve)sel.value=ve.value;$('table-jump').hidden=!sel.options.length||!manifest.traceProtocol;}
 $('map-open').onclick=()=>{if(worker&&memory&&manifest.traceProtocol&&$('map-select').value){worker.postMessage({type:'open-table',id:$('map-select').value,seq:++mapSerial});lower.focus();}};
 $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch(e){report('Fullscreen unavailable: '+e.message);}};document.addEventListener('fullscreenchange',()=>{$('fullscreen').textContent=document.fullscreenElement?'Exit fullscreen':'Fullscreen';});
-function showTrace(text){const el=$('native-trace');const [head,x,y]=text.trim().split('\n');const a=head.split(' ');if(a[0]!=='TRACE')return;if(a[1]==='idle'){el.hidden=true;return;}if(a.length!==9)return;el.hidden=false;el.dataset.valid=a[1];el.dataset.x=a[5];el.dataset.y=a[6];el.dataset.px=a[7];el.dataset.py=a[8];el.textContent=a[1]==='1'?'Native trace: '+x+' '+Number(a[5]).toFixed(1)+' / '+(y||'')+' '+Number(a[6]).toFixed(1):'Native trace waiting: '+(a[2]==='1'&&a[3]==='1'?'unresolved axis channel':'axis data')+' ('+x+' / '+(y||'')+')';}
+function showTrace(text){const el=$('native-trace');const [head,x,y]=text.trim().split('\n');const a=head.split(' ');if(a[0]!=='TRACE')return;if(a[1]==='idle'){el.hidden=true;el.dataset.valid='0';return;}if(a.length!==9)return;el.hidden=false;el.dataset.valid=a[1];el.dataset.x=a[5];el.dataset.y=a[6];el.dataset.px=a[7];el.dataset.py=a[8];el.textContent=a[1]==='1'?'Live native cursor: '+x+' '+Number(a[5]).toFixed(1)+' / '+(y||'')+' '+Number(a[6]).toFixed(1):'Native trace waiting: '+(a[2]==='1'&&a[3]==='1'?'unresolved axis channel':'axis data')+' ('+x+' / '+(y||'')+')';}
 
 function showStimAck(text){
  const lines=text.trim().split('\n'),head=lines.shift().split(' ');if(head[0]!=='BST2'||head.length!==4)return;
