@@ -2,9 +2,9 @@
   "ready": true,
   "offlineOnly": true,
   "stimProtocol": 2,
-  "traceProtocol": 0,
-  "sourceCommit": "42fcb69dc276b94c4434691aed03d67c1e94179a",
-  "guestSha256": "e7ac39734a09cf7690e89cdc6afc8faefb3404a029a9492d2e6f16012cd36fd3",
+  "traceProtocol": 1,
+  "sourceCommit": "222e02e4dc43d98672fa02a35d72e4a41d71316b",
+  "guestSha256": "fcf711cc9984fa144be3efa207617358a01eac7f8e9723c6902c66cc89bf3538",
   "emulatorCommit": "4e7b35f99338ca0f5be579e2819ca40c32b8d70b",
   "runtimeCommit": "0441d8f3e350160fc8487b6c9205eb61bc64765e"
 }
