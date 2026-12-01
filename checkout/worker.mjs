@@ -3,7 +3,7 @@ import {gmailConfigured,gmailHealth,notifyShipping,notifyPacking,notifyConfirmat
 export {ShippingNotification} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs,deskCss,liveDeskHtml,liveDeskJs} from "./order-desk-assets.mjs";
-const LIVE_BUILD = "private-sandbox-v1";
+const LIVE_BUILD = "private-sandbox-v2";
 const JSON_HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex"};
 const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
 // Separate test and live credentials, APIs, webhooks and dashboards. Live creation fails closed.
@@ -458,9 +458,21 @@ export const liveCheckoutParams=liveCheckout.checkoutParams;
 export async function handleRequest(request,env,stripeFetch,accessFetch,carrierFetch){const url=new URL(request.url),path=url.pathname;const live=(url.origin===ORDER_ORIGIN&&path==="/")||path.startsWith('/api/checkout-live/')||['/live','/order-desk-live','/order-desk-live.html','/order-desk-live.js'].includes(path);return (live?liveCheckout:testCheckout).handleRequest(request,env,stripeFetch,accessFetch,carrierFetch);}
 // Production entry point never dispatches to test checkout or test order management.
 export async function productionRequest(request,env,stripeFetch,accessFetch,carrierFetch){
- const path=new URL(request.url).pathname;
+ const url=new URL(request.url),path=url.pathname;
+ if(url.origin===ORDER_ORIGIN&&path==="/sandbox/"){
+  return new Response(null,{status:307,headers:{location:ORDER_ORIGIN+"/sandbox","cache-control":"no-store"}});
+ }
+ if(path==="/sandbox-status"){
+  if(url.origin!==ORDER_ORIGIN)return json({error:"Not found"},404);
+  if(await orderAccessResult(request,env,accessFetch)!=="OK")return json({error:"Access denied"},403);
+  if(request.method!=="GET")return json({error:"Method not allowed"},405);
+  return json({build:LIVE_BUILD,enabled:env.SANDBOX_ENABLED==="true",keyConfigured:typeof env.STRIPE_SANDBOX_KEY==="string"&&/^rk_test_[A-Za-z0-9]+$/.test(env.STRIPE_SANDBOX_KEY.trim()),webhookConfigured:typeof env.STRIPE_SANDBOX_WEBHOOK_SECRET==="string"&&env.STRIPE_SANDBOX_WEBHOOK_SECRET.startsWith("whsec_"),deployment:env.CF_VERSION_METADATA?.id??null});
+ }
  if(/^\/api\/checkout-sandbox(?:\/|$)/i.test(path)||["/sandbox","/checkout-sandbox.html","/checkout-sandbox.js","/order-desk-sandbox","/order-desk-sandbox.js"].includes(path)){
-  if(env.SANDBOX_ENABLED!=="true")return json({error:"Not found"},404);
+  if(env.SANDBOX_ENABLED!=="true"){
+   if(url.origin===ORDER_ORIGIN&&path==="/sandbox"&&await orderAccessResult(request,env,accessFetch)==="OK")return json({error:"Sandbox disabled in active Worker",build:LIVE_BUILD,statusURL:ORDER_ORIGIN+"/sandbox-status"},503);
+   return json({error:"Not found"},404);
+  }
   const isolated={...env,STRIPE_LIVE_KEY:env.STRIPE_SANDBOX_KEY,STRIPE_LIVE_WEBHOOK_SECRET:env.STRIPE_SANDBOX_WEBHOOK_SECRET,STRIPE_REFUND_KEY:env.STRIPE_SANDBOX_KEY,LIVE_REFUNDS_ENABLED:"true",LIVE_CHECKOUT_ENABLED:"true",LIVE_ALLOWED_COUNTRIES:"CA",LIVE_TAX_MODE:"no_collection_confirmed",LIVE_SHIPPING_RATES_VERIFIED:"true",LIVE_TERMS_APPROVED:"true",LIVE_WEBHOOK_VERIFIED:"true"};
   return sandboxCheckout.handleRequest(request,isolated,stripeFetch,accessFetch,carrierFetch);
  }
