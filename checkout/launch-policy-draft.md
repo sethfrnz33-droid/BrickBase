@@ -2,7 +2,7 @@
 
 Confirmed support email: brickecu@gmail.com. Confirm legal seller name, mailing address, telephone if required, business registration/licensing and tax obligations. Owner reports no sales tax registration; do not infer exemption. Do not publish or enable checkout until these details are supplied and the policy is approved.
 
-- Prices: CAD $120 BrickOS adapter, CAD $799 Big Brick ECU, one unit per checkout. Shipping charges quoted by destination before payment; applicable taxes shown before purchase.
+- Prices: CAD $129 BrickOS adapter, CAD $849 Big Brick ECU, one unit per checkout. Shipping charges quoted by destination before payment; applicable taxes shown before purchase.
 - Preorders: official release January 1, 2027; earlier dispatch possible when units are ready. Confirm a realistic promised supply/dispatch window for each product and how delay notices and cancellations work. Do not promise an unverified delivery date.
 - Shipping: tracked prepaid postage, manual Canada Post labels initially; owner approves destinations where suitable Canada Post service is available; verify actual package measurements, origin postal code, service availability, costs, customs declarations, responsibility for duties/import taxes, and shipping/return address.
 - Owner policy decisions (December 1, 2026): full refund to original payment method before dispatch, including shipping and tax; no voluntary fixed-term warranty or routine post-dispatch returns. Individual discretionary returns may be approved with customer-paid return postage. Non-excludable statutory remedies, cancellation rights and shipping obligations remain unaffected. Professional installation recommended; user-caused miswiring or misuse is assessed separately from inherent defects.

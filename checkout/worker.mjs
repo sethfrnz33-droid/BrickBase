@@ -3,7 +3,7 @@ import {gmailConfigured,gmailHealth,notifyShipping,notifyPacking,notifyConfirmat
 export {ShippingNotification} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs,deskCss,liveDeskHtml,liveDeskJs} from "./order-desk-assets.mjs";
-const LIVE_BUILD = "owner-refund-diagnostics-v2";
+const LIVE_BUILD = "store-pricing-129-849-v1";
 const JSON_HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex"};
 const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
 // Separate test and live credentials, APIs, webhooks and dashboards. Live creation fails closed.
@@ -40,8 +40,8 @@ async function checkoutRateLimit(request,env,kind){
 function launchChecks(env){return {enabled:env.LIVE_CHECKOUT_ENABLED==="true",restrictedKey:!!liveKey(env),webhook:typeof env.STRIPE_LIVE_WEBHOOK_SECRET==="string"&&env.STRIPE_LIVE_WEBHOOK_SECRET.startsWith("whsec_"),webhookVerified:env.LIVE_WEBHOOK_VERIFIED==="true",taxMode:["stripe_tax","no_collection_confirmed"].includes(env.LIVE_TAX_MODE),termsApproved:env.LIVE_TERMS_APPROVED==="true",countries:allowedCountries(env).size>0,shippingRates:env.LIVE_SHIPPING_RATES_VERIFIED==="true",rateLimitReady:rateLimitConfigured(env)};}
 const available=env=>Object.values(launchChecks(env)).every(Boolean);
 const PRODUCTS = Object.freeze({
-  brickos: { name: "BrickOS Wireless ECU Tuning Adapter", amount: 12000, shipping: [2000,2500,4000,5000] },
-  bigbrick: { name: "Big Brick ECU", amount: 79900, shipping: [3000,4500,7500,9000] }
+  brickos: { name: "BrickOS Wireless ECU Tuning Adapter", amount: 12900, shipping: [2000,2500,4000,5000] },
+  bigbrick: { name: "Big Brick ECU", amount: 84900, shipping: [3000,4500,7500,9000] }
 });
 const REGIONS = [
   { label: "Canada", codes: ["CA"] },

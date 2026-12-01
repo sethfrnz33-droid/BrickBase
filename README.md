@@ -1,6 +1,6 @@
 # Brick ECU — Website and technical documentation
 
-Public website for the 121-pin Big Brick ECU and the separate BrickOS wireless adapter. C$799 fully equipped, with eight onboard IGBT ignition drivers and 256 MB SD logging included; no optional hardware configurations. Previous 94-pin wiring references are retired.
+Public website for the 121-pin Big Brick ECU and the separate BrickOS wireless adapter. C$849 fully equipped, with eight onboard IGBT ignition drivers and 256 MB SD logging included; no optional hardware configurations. Previous 94-pin wiring references are retired.
 
 ## Site structure
 
@@ -51,7 +51,7 @@ Big Brick is a standalone engine controller with BrickOS integrated, including i
 
 ### Purchasing
 
-- **Big Brick**: C$799 CAD, one fully equipped build-to-order configuration with all eight onboard IGBTs and 256 MB SD logging included.
+- **Big Brick**: C$849 CAD, one fully equipped build-to-order configuration with all eight onboard IGBTs and 256 MB SD logging included.
 
 Big Brick ships with mating harness connectors and terminal pins, not a preassembled engine harness. Shipping and any applicable taxes are confirmed at ordering. Online checkout on the website is not currently active; confirm ordering availability directly.
 
@@ -227,7 +227,7 @@ Brick ECU now uses direct navigation to its installation guide, 121-pin pinout, 
 
 
 ### Product preorder launch
-BrickOS is the primary storefront product at C$120 CAD; Big Brick ECU is also a preorder at C$799 CAD. Official release for both is January 1, 2027; preorders may ship earlier. Email-only support, no telephone or on-call support. Activate each checkout only once its actual physical-product payment URL and seller terms are configured. The pages explicitly state payment is pending. Product photos will be provided later; do not fabricate photos. Verify applicable shipping, taxes, accessories, dispatch date, cancellation/refund and warranty terms before collecting money.
+BrickOS is the primary storefront product at C$129 CAD; Big Brick ECU is also a preorder at C$849 CAD. Official release for both is January 1, 2027; preorders may ship earlier. Email-only support, no telephone or on-call support. Activate each checkout only once its actual physical-product payment URL and seller terms are configured. The pages explicitly state payment is pending. Product photos will be provided later; do not fabricate photos. Verify applicable shipping, taxes, accessories, dispatch date, cancellation/refund and warranty terms before collecting money.
 
 ## Production order management
 
