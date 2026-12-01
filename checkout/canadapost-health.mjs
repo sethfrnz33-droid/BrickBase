@@ -122,11 +122,19 @@ export async function canadaPostRatePreview(input,env,fetcher=fetchDefault){
    const entries=Array.isArray(options)?options:Array.isArray(options?.option)?options.option:[];
    // Require explicit carrier evidence; do not infer that a requested option was included.
    const cov=entries.find(o=>o?.optionCode==="COV"),sig=entries.find(o=>o?.optionCode==="SO");
-   const coverageConfirmed=!!cov&&moneyCents(cov.optionAmount??cov.qualifier?.optionAmount)===80000;
+   // Canada Post returns coverage pricing qualifiers, not necessarily an echoed requested amount.
+   const qual=cov?.qualifier;
+   const nonnegativeCents=v=>v===0||v==="0"||v==="0.00"?0:moneyCents(v);
+   const included=nonnegativeCents(qual?.includedAmount),step=moneyCents(qual?.stepSize),stepCost=moneyCents(qual?.stepCost),fee=nonnegativeCents(cov?.optionPrice),maximum=moneyCents(qual?.maxValue);
+   const explicit=moneyCents(cov?.optionAmount??qual?.optionAmount);
+   const calculated=included!==null&&step&&stepCost&&fee!==null&&fee%stepCost===0?included+fee/stepCost*step:null;
+   const coverageCents=explicit??calculated;
+   const coverageConfirmed=!!cov&&coverageCents===80000&&(maximum===null||maximum>=80000);
    const signatureConfirmed=!!sig;
-   rates.push({serviceCode:q.serviceCode,cents,coverageConfirmed,signatureConfirmed,eligible:product!=="bigbrick"||coverageConfirmed&&signatureConfirmed});
+   const evidence=entries.filter(o=>o?.optionCode==="COV"||o?.optionCode==="SO").map(o=>({code:o.optionCode,price:nonnegativeCents(o.optionPrice),qualifier:Object.fromEntries(Object.entries(o.qualifier??{}).filter(([k,v])=>/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(k)&&(typeof v==="boolean"||typeof v==="number"&&Number.isFinite(v))))}));
+   rates.push({serviceCode:q.serviceCode,cents,coverageConfirmed,signatureConfirmed,coverageCents,evidence,eligible:product!=="bigbrick"||coverageConfirmed&&signatureConfirmed});
   }
   rates.sort((a,b)=>a.cents-b.cents);
-  return {state:rates.length?"prices_received":"no_tracked_prices",http:res.status,product,country,parcel,quoteType:scenario.quoteType,estimatedPackaging:true,rates,...(!rates.length?{reason:responseShape()}:{}),...(product==="bigbrick"&&rates.length&&!rates.some(q=>q.eligible)?{reason:responseShape()}: {})};
+  return {state:rates.length?"prices_received":"no_tracked_prices",http:res.status,product,country,parcel,quoteType:scenario.quoteType,estimatedPackaging:true,rates,...(!rates.length?{reason:responseShape()}:{}),...(product==="bigbrick"&&rates.length?{reason:rates.map(q=>q.serviceCode+" "+JSON.stringify(q.evidence)+" · coverage "+(q.coverageCents===null?"unverified":q.coverageCents/100)+" · signature "+(q.signatureConfirmed?"yes":"not returned")).join(" | ").slice(0,1800)}: {})};
  }catch{return {state:"price_transport_or_parse_error"};}
 }
