@@ -285,3 +285,20 @@ test("store prices match live checkout and Canadian shipping remains unchanged",
   assert.equal(p.get("metadata[brick_shipping]"),String(shipping));
  }
 });
+
+test("private sandbox isolates test keys and does not enable public checkout",async()=>{
+ const {accessEnv,accessHeader,accessFetch}=await accessFixture();
+ const cfg={...accessEnv,SANDBOX_ENABLED:"true",STRIPE_SANDBOX_KEY:"rk_test_mock",STRIPE_SANDBOX_WEBHOOK_SECRET:"whsec_sandbox",STRIPE_LIVE_KEY:"rk_live_mock",LIVE_CHECKOUT_ENABLED:"false",CHECKOUT_QUOTE_LIMIT:{limit:async()=>({success:true})},CHECKOUT_SESSION_LIMIT:{limit:async()=>({success:true})}};
+ const req=(host,path,body,auth=true)=>new Request(host+path,{method:body?"POST":"GET",headers:{origin:host,"content-type":"application/json",...(auth?{"cf-access-jwt-assertion":accessHeader}:{})},...(body?{body:JSON.stringify(body)}:{})});
+ let calls=0;
+ const stripe=async(url,init)=>{calls++;assert.equal(init.headers.authorization,"Bearer rk_test_mock");assert.equal(init.body.get("metadata[environment]"),"sandbox");assert.equal(init.body.get("line_items[0][price_data][unit_amount]"),"12900");assert.equal(init.body.get("metadata[brick_shipping]"),"2000");assert.equal(init.body.get("success_url"),ORDER_ORIGIN+"/checkout-sandbox.html?result=returned&session_id={CHECKOUT_SESSION_ID}");return Response.json({id:"cs_test_123456789",livemode:false,url:"https://checkout.stripe.com/c/pay/cs_test_123456789"});};
+ const body={product:"brickos",country:"CA",requestId};
+ const path="/api/checkout-sandbox/session";
+ assert.equal((await productionRequest(req(origin,path,body),cfg,stripe,accessFetch)).status,404);
+ assert.equal((await productionRequest(req(ORDER_ORIGIN,path,body,false),cfg,stripe,accessFetch)).status,403);
+ assert.equal((await productionRequest(req(ORDER_ORIGIN,path,body),{...cfg,SANDBOX_ENABLED:"false"},stripe,accessFetch)).status,404);
+ assert.equal((await productionRequest(req(ORDER_ORIGIN,path,body),{...cfg,STRIPE_SANDBOX_KEY:"rk_live_wrong"},stripe,accessFetch)).status,503);
+ const r=await productionRequest(req(ORDER_ORIGIN,path,body),cfg,stripe,accessFetch);assert.equal(r.status,200);assert.equal((await r.json()).test,true);
+ assert.equal((await productionRequest(req(origin,"/api/checkout-live/session",body),cfg,stripe,accessFetch)).status,503);
+ assert.equal(calls,1);
+});
