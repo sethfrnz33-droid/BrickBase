@@ -1,0 +1,67 @@
+name: Publish telemetry optimizer
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/telemetry-optimizer/**'
+      - '.github/workflows/publish-telemetry-optimizer.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: telemetry-optimizer-release
+  cancel-in-progress: false
+jobs:
+  windows-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - name: Test actual Windows file behavior
+        working-directory: tools/telemetry-optimizer
+        run: go test -count=1 -v ./...
+  publish:
+    needs: windows-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - name: Build and verify Windows application
+        working-directory: tools/telemetry-optimizer
+        run: |
+          go test -count=1 -v ./...
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...
+          mkdir -p "$GITHUB_WORKSPACE/downloads"
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -H=windowsgui' -o "$GITHUB_WORKSPACE/downloads/Brick-Telemetry-Scattering-Optimizer.exe" .
+          file "$GITHUB_WORKSPACE/downloads/Brick-Telemetry-Scattering-Optimizer.exe" | grep 'PE32+'
+      - name: Publish executable, checksum and download link together
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch origin main
+          git merge --ff-only origin/main
+          # Do not publish an older binary over newer optimizer source.
+          git diff --exit-code "$GITHUB_SHA" HEAD -- tools/telemetry-optimizer
+          cd downloads
+          sha256sum Brick-Telemetry-Scattering-Optimizer.exe > Brick-Telemetry-Scattering-Optimizer.exe.sha256
+          cd ..
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path("docs/brickos-downloads.html")
+          s=p.read_text()
+          body='<a class="action" href="/downloads/Brick-Telemetry-Scattering-Optimizer.exe" download>Download for Windows (64-bit)</a><a class="action secondary" href="/downloads/Brick-Telemetry-Scattering-Optimizer.exe.sha256">SHA-256 checksum</a>'
+          s,n=re.subn(r'(<div class="actions" id="telemetry-optimizer-download">).*?(</div>)',lambda m:m[1]+body+m[2],s,count=1,flags=re.S)
+          if n!=1: raise SystemExit("download anchor missing")
+          p.write_text(s)
+          PY
+          git add docs/brickos-downloads.html downloads/Brick-Telemetry-Scattering-Optimizer.exe downloads/Brick-Telemetry-Scattering-Optimizer.exe.sha256
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish tested Windows telemetry scattering optimizer and checksum"
+          git push origin HEAD:main
