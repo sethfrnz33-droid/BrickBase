@@ -73,9 +73,9 @@ async function boot(){
   const rom=await checkedFile('./homebrew/BrickTunerSuite.3dsx',manifest.guestSha256);if(new TextDecoder().decode(new Uint8Array(rom,0,4))!=='3DSX')throw Error('Invalid guest executable');
   const sw=new URLSearchParams(location.search).has('sw')||!canvas.transferControlToOffscreen;let target=null;if(!sw){try{target=canvas.transferControlToOffscreen();}catch{}}
   if(!target)ctx=canvas.getContext('2d',{willReadFrequently:true});
-  worker=new Worker('./native-worker.js?v=6',{type:'module'});
+  worker=new Worker('./native-worker.js?v=7',{type:'module'});
   worker.onerror=e=>fail('Emulator worker failed: '+e.message);
-  worker.onmessage=({data})=>{if(data.type==='error')fail(data.message);else if(data.type==='log'){log.textContent=(log.textContent+data.line+'\n').slice(-24000);}else if(data.type==='stim-ack'){showStimAck(data.ack);}else if(data.type==='ready'){if(data.size!==360){fail('Incompatible emulator shared-memory ABI');return;}memory=data.memory;base=data.base;lastProgress=performance.now();$('stim-status').textContent='Waiting for native ECU telemetry acknowledgement…';sendStim();requestAnimationFrame(frame);}};
+  worker.onmessage=({data})=>{if(data.type==='error')fail(data.message);else if(data.type==='log'){log.textContent=(log.textContent+data.line+'\n').slice(-24000);}else if(data.type==='stim-ack'){showStimAck(data.ack);}else if(data.type==='ready'){if(data.size!==360){fail('Incompatible emulator shared-memory ABI');return;}memory=data.memory;base=data.base;lastProgress=performance.now();$('stim-status').textContent=manifest.stimProtocol===2?'Waiting for native ECU telemetry acknowledgement…':'This published executable does not support live engine controls.';sendStim();requestAnimationFrame(frame);}};
   worker.postMessage({type:'boot',rom,ini:p.raw,bytes,pages,canvas:target,scale:target?Number($('render-scale').value):1,stim:stimPacket(),bindings:stimBindings(),seq:++stimSequence},target?[rom,target]:[rom]);$('restart').disabled=false;lower.focus();
  }catch(e){fail(String(e.message||e));if(!worker)start.disabled=false;}
 }
@@ -96,7 +96,7 @@ function populateBindings(d){
  $('stim-axis-list').textContent=exact.size?'INI table trace channels: '+[...exact].join(', '):'No explicit table-axis channels found in this INI.';
 }
 function stimBindings(){return bindingSelects.map((s,i)=>({signal:i+1,name:s.value})).filter(x=>x.name);}
-function sendStim(){if(worker){worker.postMessage({type:'stim',values:stimPacket(),bindings:stimBindings(),seq:++stimSequence});stimSent=performance.now();}}
+function sendStim(){if(worker&&manifest?.stimProtocol===2){worker.postMessage({type:'stim',values:stimPacket(),bindings:stimBindings(),seq:++stimSequence});stimSent=performance.now();}}
 function showStimAck(text){
  const lines=text.trim().split('\n'),head=lines.shift().split(' ');if(head[0]!=='BST2'||head.length!==4)return;
  const seq=Number(head[1]);if(!Number.isSafeInteger(seq)||seq<stimLastAck)return;stimLastAck=seq;stimAckAt=performance.now();
@@ -104,11 +104,11 @@ function showStimAck(text){
  $('stim-status').textContent=head[2]==='1'?'Native ECU received '+readback.length+' signal groups · frame '+head[3]:'Manual stimulation disabled · frame '+head[3];
  $('stim-status').dataset.ack=String(seq);$('stim-status').dataset.frame=head[3];$('stim-readback').replaceChildren(...readback.map(x=>{const p=document.createElement('div');p.dataset.channel=x.name;p.dataset.value=String(x.value);p.textContent=x.name+': '+x.value.toFixed(2);return p;}));
 }
-setInterval(()=>{if(worker&&stimAckAt&&performance.now()-stimAckAt>3500)$('stim-status').textContent='Native telemetry acknowledgement stalled; input is not confirmed.';},1000);
+setInterval(()=>{if(worker&&memory&&manifest?.stimProtocol===2&&stimSent&&performance.now()-(stimAckAt||stimSent)>3500)$('stim-status').textContent='Native telemetry acknowledgement stalled; input is not confirmed.';},1000);
 function setStim(v){v.forEach((x,i)=>{stimInputs[i].input.value=x;stimInputs[i].display();});sendStim();}
 $('stim-enable').onchange=sendStim;
 for(const [id,v] of Object.entries({idle:[850,35,3,14.7,1,87,29,13.8,30],cruise:[2800,65,25,14.7,1,87,31,13.8,55],pull:[6500,180,100,12,.82,92,45,13.6,125],stop:[0,100,0,14.7,1,87,29,12.5,0]}))$('stim-'+id).onclick=()=>{$('stim-auto').checked=false;$('stim-enable').checked=true;setStim(v);};
 $('stim-auto').onchange=()=>{$('stim-enable').checked=true;sendStim();};
 setInterval(()=>{if(!$('stim-auto').checked)return;const q=(Math.sin(performance.now()/1800)+1)/2;setStim([850+q*5750,35+q*145,3+q*97,14.7-q*2.7,1-q*.18,87+q*5,29+q*16,13.8-q*.2,30+q*95]);},100);
 $('restart').onclick=()=>location.reload();start.onclick=boot;
-(async()=>{try{const r=await fetch('./manifest.json',{cache:'no-store'});if(!r.ok)throw Error('Build has not been published');manifest=await r.json();if(!manifest.ready||manifest.offlineOnly!==true||manifest.emulatorCommit!=='4e7b35f99338ca0f5be579e2819ca40c32b8d70b')throw Error('Verified build unavailable');start.disabled=false;status.textContent='Ready — '+manifest.sourceCommit.slice(0,8)+' native build.';}catch(e){status.textContent=e.message;}})();
+(async()=>{try{const r=await fetch('./manifest.json',{cache:'no-store'});if(!r.ok)throw Error('Build has not been published');manifest=await r.json();if(!manifest.ready||manifest.offlineOnly!==true||manifest.emulatorCommit!=='4e7b35f99338ca0f5be579e2819ca40c32b8d70b')throw Error('Verified build unavailable');start.disabled=false;status.textContent='Ready — '+manifest.sourceCommit.slice(0,8)+' native build.';if(manifest.stimProtocol!==2){$('stim-status').textContent='Live simulator unavailable in this executable revision.';for(const el of document.querySelectorAll('.engine-stim input,.engine-stim button,.engine-stim select'))el.disabled=true;}}catch(e){status.textContent=e.message;}})();

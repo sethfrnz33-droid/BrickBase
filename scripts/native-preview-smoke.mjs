@@ -26,6 +26,8 @@ try{
  await page.route('**/*',r=>{const u=new URL(r.request().url());return u.origin===base||u.protocol==='blob:'||u.protocol==='data:'?r.continue():r.abort();});
  await page.goto(base+'/playground/native/?sw=1');
  assert.equal(await page.evaluate(()=>crossOriginIsolated),true);
+ const fixture=await readFile(resolve(root,'playground/sample.ini'),'utf8');
+ assert.match(fixture,/\[Menu\]\s*menuDialog\s*=\s*main\b/i,'Native demo must declare its main menu');
  await page.locator('#demo').click();
  await page.waitForFunction(()=>document.querySelector('#s-status')?.classList.contains('good')&&Number(document.querySelector('#s-frames')?.textContent)>15,{},{timeout:180000});
  await page.waitForFunction(()=>{const c=document.querySelector('#screen'),ctx=c.getContext('2d');if(!ctx)return false;const d=ctx.getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=32)if(d[i]+d[i+1]+d[i+2]>80)n++;return n>100;},{},{timeout:60000});
@@ -47,8 +49,18 @@ try{
   await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===850,{},{timeout:90000});
   await page.locator('#stim-cruise').click();
   await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===2800&&Number(document.querySelector('#stim-readback [data-channel="map"]')?.dataset.value)===65,{},{timeout:90000});
-  console.log('Native telemetry readback verified: RPM 850 -> 2800, MAP 65 kPa.');
+  await page.locator('#stim-rpm').fill('4200');
+  await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===4200,{},{timeout:30000});
+  await page.locator('#stim-stop').click();
+  await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===0,{},{timeout:30000});
+  console.log('Native telemetry readback verified: RPM 850 -> 2800 -> 4200 -> 0, MAP 65 kPa.');
  }
  await page.screenshot({path:'native-preview-smoke.png',fullPage:true});
  console.log('Native executable booted, rendered a nonblank framebuffer and continued emulating after input.');
+ }catch(error){
+ const pages=browser?.contexts().flatMap(c=>c.pages())||[];
+ for(const page of pages){
+  try{console.log('Failure diagnostics:',await page.evaluate(()=>({status:document.querySelector('#game-status')?.textContent,stim:document.querySelector('#stim-status')?.textContent,readback:document.querySelector('#stim-readback')?.textContent,bindings:document.querySelector('#stim-bindings')?.textContent,axes:document.querySelector('#stim-axis-list')?.textContent,log:document.querySelector('#log')?.textContent?.slice(-8000)})));await page.screenshot({path:'native-preview-smoke.png',fullPage:true});}catch{}
+ }
+ throw error;
 }finally{await browser?.close();server.close();}

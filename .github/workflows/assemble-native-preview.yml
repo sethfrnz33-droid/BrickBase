@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'playground/native-guest/**'
+      - 'playground/sample.ini'
+      - 'scripts/native-preview-smoke.mjs'
       - 'playground/native/native.js'
       - 'playground/native/native-worker.js'
       - 'playground/native/native.css'
