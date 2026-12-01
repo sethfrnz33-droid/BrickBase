@@ -56,6 +56,8 @@ try{
   await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===4200,{},{timeout:30000});
   await page.locator('#stim-stop').click();
   await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===0,{},{timeout:30000});
+  assert.equal(await page.locator('#stim-box-afr').isVisible(),true);
+  assert.equal(await page.locator('#stim-box-lambda').isVisible(),true);
   await page.locator('#stim-afr').fill('12');
   await page.waitForFunction(()=>Math.abs(Number(document.querySelector('#stim-readback [data-channel="afr"]')?.dataset.value)-12)<.01&&Math.abs(Number(document.querySelector('#stim-readback [data-channel="lambda"]')?.dataset.value)-12/14.7)<.001,{},{timeout:30000});
   await page.locator('#stim-stoich').fill('10');
