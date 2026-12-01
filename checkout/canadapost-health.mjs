@@ -92,7 +92,7 @@ export async function canadaPostRatePreview(input,env,fetcher=fetchDefault){
  if(auth.state!=="authorized")return publicAuth(auth);
  const parcel=previewParcels[product],customer=read(env,"CANADAPOST_CUSTOMER_NUMBER");
  if(customer&&!/^\d{1,10}$/.test(customer))return {state:"invalid_customer_number"};
- const scenario={quoteType:customer?"commercial":"counter",...(customer?{customerNumber:customer}:{}),originPostalCode:"V0H1Z0",parcelCharacteristics:parcel,destination:country==="CA"?{domestic:{postalCode:postal}}:country==="US"?{unitedStates:{zipCode:postal.slice(0,5)}}:{international:{countryCode:country}},...(product==="bigbrick"?{options:[{optionCode:"COV",optionAmount:"800.00"},{optionCode:"SO",optionAmount:"0.00"}]}:{})};
+ const scenario={quoteType:customer?"commercial":"counter",...(customer?{customerNumber:customer}:{}),originPostalCode:"V0H1Z0",parcelCharacteristics:parcel,destination:country==="CA"?{domestic:{postalCode:postal}}:country==="US"?{unitedStates:{zipCode:postal.slice(0,5)}}:{international:{countryCode:country}},...(product==="bigbrick"?{options:[{optionCode:"COV",optionAmount:800},{optionCode:"SO",optionAmount:0}]}:{})};
  try{
   const headers={accept:"application/json","content-type":"application/json","accept-language":"en-CA",authorization:"Bearer "+auth.token};
   const platform=read(env,"CANADAPOST_PLATFORM_ID");if(platform)headers["platform-id"]=platform;
