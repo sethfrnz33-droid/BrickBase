@@ -1,0 +1,63 @@
+name: Assemble and publish native emulator
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'playground/native-guest/**'
+      - 'playground/native/native.js'
+      - 'playground/native/native-worker.js'
+      - 'playground/native/native.css'
+      - 'playground/native/index.html'
+      - '.github/workflows/assemble-native-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: assemble-native-preview
+  cancel-in-progress: true
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Reassemble exact compiled native guest and fetch verified upstream WASM
+        shell: bash
+        run: |
+          set -euo pipefail
+          p=playground/native
+          mkdir -p "$p/homebrew"
+          cat playground/native-guest/guest-* > "$p/homebrew/BrickTunerSuite.3dsx"
+          echo "$(cat playground/native-guest/sha256.txt)  $p/homebrew/BrickTunerSuite.3dsx" | sha256sum --check
+          test "$(head -c 4 "$p/homebrew/BrickTunerSuite.3dsx")" = 3DSX
+          for f in gaemboy3ds.js gaemboy3ds.wasm; do
+            curl --fail --silent --show-error --location --retry 3 "https://raw.githubusercontent.com/DomenicoGonnelli/gaemboy-3ds-web/0441d8f3e350160fc8487b6c9205eb61bc64765e/$f" -o "$p/$f"
+          done
+          test "$(git hash-object "$p/gaemboy3ds.js")" = 162acb4c5b96a9a14ae2c18520af74c0fc645dfe
+          test "$(git hash-object "$p/gaemboy3ds.wasm")" = f7e3a65ea3c01272707f7e5067c9048f26b5893e
+          curl -fsSL "https://raw.githubusercontent.com/DomenicoGonnelli/gaemboy-3ds-web/4e7b35f99338ca0f5be579e2819ca40c32b8d70b/LICENSE" -o "$p/LICENSE.txt"
+          curl -fsSL "https://raw.githubusercontent.com/DomenicoGonnelli/gaemboy-3ds-web/4e7b35f99338ca0f5be579e2819ca40c32b8d70b/CREDITS.md" -o "$p/CREDITS.txt"
+          printf '%s\n' 'GPLv3+ emulator source: https://github.com/DomenicoGonnelli/gaemboy-3ds-web/tree/4e7b35f99338ca0f5be579e2819ca40c32b8d70b' 'Original release: https://github.com/DomenicoGonnelli/gaemboy-3ds-web/tree/0441d8f3e350160fc8487b6c9205eb61bc64765e' 'Custom local browser bridge and worker: https://github.com/sethfrnz33-droid/BrickBase/tree/main/playground/native' 'Azahar corresponding core source, patches and dependencies are specified in the pinned upstream source tree.' 'Brick Tuner Suite is a separate offline native guest application.' > "$p/SOURCE.txt"
+          node --input-type=module -e 'import fs from "node:fs";const read=f=>fs.readFileSync("playground/native-guest/"+f,"utf8").trim();fs.writeFileSync("playground/native/manifest.json",JSON.stringify({ready:true,offlineOnly:true,sourceCommit:read("source-commit.txt"),guestSha256:read("sha256.txt"),emulatorCommit:"4e7b35f99338ca0f5be579e2819ca40c32b8d70b",runtimeCommit:"0441d8f3e350160fc8487b6c9205eb61bc64765e"},null,2)+"\n");'
+      - name: Boot and exercise real native framebuffer
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+          node scripts/native-preview-smoke.mjs .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-emulator-smoke
+          path: native-preview-smoke.png
+          if-no-files-found: ignore
+      - name: Publish only after boot and input smoke test
+        run: |
+          git config user.name 'BrickOS preview builder'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add -f playground/native/gaemboy3ds.js playground/native/gaemboy3ds.wasm playground/native/homebrew/BrickTunerSuite.3dsx playground/native/manifest.json playground/native/LICENSE.txt playground/native/CREDITS.txt playground/native/SOURCE.txt
+          git diff --cached --quiet && exit 0
+          git commit -m 'Publish boot-verified native Brick Tuner Suite emulator'
+          git push origin HEAD:main
