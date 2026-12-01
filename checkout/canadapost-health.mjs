@@ -96,7 +96,7 @@ export async function canadaPostRatePreview(input,env,fetcher=fetchDefault){
  try{
   const headers={accept:"application/json","content-type":"application/json","accept-language":"en-CA",authorization:"Bearer "+auth.token};
   const platform=read(env,"CANADAPOST_PLATFORM_ID");if(platform)headers["platform-id"]=platform;
-  const res=await fetcher(base+"/rating/v1/prices",{method:"POST",redirect:"manual",headers,body:JSON.stringify({mailingScenario:scenario}),signal:AbortSignal.timeout(15000)});
+  const res=await fetcher(base+"/rating/v1/prices",{method:"POST",redirect:"manual",headers,body:JSON.stringify(scenario),signal:AbortSignal.timeout(15000)});
   if(!res.ok)return {state:"price_request_rejected",http:res.status,...await priceDiagnostic(res,[auth.token,rp.id,rp.secret,pair(env,"CANADAPOST").id,pair(env,"CANADAPOST").secret,platform,customer,postal,input.postal])};
   const data=await res.json();
   const list=Array.isArray(data?.quotes)?data.quotes:Array.isArray(data?.priceQuotes?.priceQuote)?data.priceQuotes.priceQuote:null;
