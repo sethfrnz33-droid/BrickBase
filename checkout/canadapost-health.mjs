@@ -54,3 +54,44 @@ export async function canadaPostHealth(env,fetcher=fetchDefault){
  const services=await ratingServices(ra,env,fetcher);
  return {rating:{source:exists(ratingSpecific)?"rating":exists(legacy)?"general":"missing",oauth:publicAuth(ra),services},shipping:{source:exists(shippingSpecific)?"shipping":shared?"shared_rating":"missing",oauth:publicAuth(sa),api:{state:"not_verified_no_shipment_created"}},sharedCredentials:shared};
 }
+
+// Read-only prelaunch rate preview. No label purchases or checkout changes.
+export const previewParcels=Object.freeze({brickos:Object.freeze({weight:0.5,dimensions:Object.freeze({length:20,width:15,height:8})}),bigbrick:Object.freeze({weight:1,dimensions:Object.freeze({length:30,width:25,height:10})})});
+const tracked=new Set(["DOM.RP","DOM.EP","DOM.XP","DOM.PC","USA.EP","USA.XP","USA.TP","INT.XP","INT.TP"]);
+const moneyCents=v=>{if(typeof v!=="string"&&typeof v!=="number")return null;const s=String(v);if(!/^\d{1,5}(?:\.\d{1,2})?$/.test(s))return null;const [d,f=""]=s.split(".");const n=Number(d)*100+Number(f.padEnd(2,"0"));return n>0?n:null;};
+export async function canadaPostRatePreview(input,env,fetcher=fetchDefault){
+ const product=input?.product,country=input?.country;
+ if(!Object.hasOwn(previewParcels,product)||typeof country!=="string"||! /^[A-Z]{2}$/.test(country)||typeof input.postal!=="string"||input.postal.length>16)return {state:"invalid_destination"};
+ const postal=input.postal.toUpperCase().replace(/\s/g,"");
+ if(country==="CA"&&!/^[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z]\d[ABCEGHJ-NPRSTV-Z]\d$/.test(postal)||country==="US"&&!/^\d{5}(?:-\d{4})?$/.test(postal))return {state:"invalid_destination"};
+ const rp=pair(env,"CANADAPOST_RATING"),auth=await authorize(exists(rp)?rp:pair(env,"CANADAPOST"),fetcher);
+ if(auth.state!=="authorized")return publicAuth(auth);
+ const parcel=previewParcels[product],customer=read(env,"CANADAPOST_CUSTOMER_NUMBER");
+ if(customer&&!/^\d{1,10}$/.test(customer))return {state:"invalid_customer_number"};
+ const scenario={quoteType:customer?"commercial":"counter",...(customer?{customerNumber:customer}:{}),originPostalCode:"V0H1Z0",parcelCharacteristics:parcel,destination:country==="CA"?{domestic:{postalCode:postal}}:country==="US"?{unitedStates:{zipCode:postal.slice(0,5)}}:{international:{countryCode:country}},...(product==="bigbrick"?{options:[{optionCode:"COV",optionAmount:"800.00"},{optionCode:"SO",optionAmount:"0.00"}]}:{})};
+ try{
+  const headers={accept:"application/json","content-type":"application/json","accept-language":"en-CA",authorization:"Bearer "+auth.token};
+  const platform=read(env,"CANADAPOST_PLATFORM_ID");if(platform)headers["platform-id"]=platform;
+  const res=await fetcher(base+"/rating/v1/prices",{method:"POST",redirect:"manual",headers,body:JSON.stringify({mailingScenario:scenario}),signal:AbortSignal.timeout(15000)});
+  if(!res.ok)return {state:"price_request_rejected",http:res.status,...await gatewayDiagnostic(res)};
+  const data=await res.json();
+  const list=Array.isArray(data?.quotes)?data.quotes:Array.isArray(data?.priceQuotes?.priceQuote)?data.priceQuotes.priceQuote:null;
+  if(!list)return {state:"unrecognized_price_response",http:res.status};
+  const rates=[];
+  for(const q of list){
+   if(!q||typeof q!=="object"||!tracked.has(q.serviceCode))continue;
+   if(country==="CA"&&!q.serviceCode.startsWith("DOM.")||country==="US"&&!q.serviceCode.startsWith("USA.")||country!=="CA"&&country!=="US"&&!q.serviceCode.startsWith("INT."))continue;
+   const cents=moneyCents(q.priceDetails?.due??q.totalPriceIncludingOptions);
+   if(!cents||cents>1000000)continue;
+   const options=q.priceDetails?.options??q.options;
+   const entries=Array.isArray(options)?options:Array.isArray(options?.option)?options.option:[];
+   // Require explicit carrier evidence; do not infer that a requested option was included.
+   const cov=entries.find(o=>o?.optionCode==="COV"),sig=entries.find(o=>o?.optionCode==="SO");
+   const coverageConfirmed=!!cov&&moneyCents(cov.optionAmount??cov.qualifier?.optionAmount)===80000;
+   const signatureConfirmed=!!sig;
+   rates.push({serviceCode:q.serviceCode,cents,coverageConfirmed,signatureConfirmed,eligible:product!=="bigbrick"||coverageConfirmed&&signatureConfirmed});
+  }
+  rates.sort((a,b)=>a.cents-b.cents);
+  return {state:rates.length?"prices_received":"no_tracked_prices",http:res.status,product,country,parcel,quoteType:scenario.quoteType,estimatedPackaging:true,rates};
+ }catch{return {state:"price_transport_or_parse_error"};}
+}
