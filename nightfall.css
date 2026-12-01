@@ -106,3 +106,9 @@ body .release .panel,body .release .note{background:var(--nf-panel);border-color
 body .release .linkbtn{background:var(--nf-panel);color:var(--nf-text);border-color:var(--nf-edge)}body .release .linkbtn:hover{background:var(--nf-green);color:#081108}
 body .release ol{max-width:82ch;padding-left:1.6em;color:var(--nf-muted);line-height:1.65}body .release ol li{margin-bottom:.65em}body .release ol li::marker{color:var(--nf-green);font-weight:700}
 body .lab-hero{grid-template-columns:minmax(0,1fr);background:var(--nf-panel)}
+
+/* Single wordmark, no legacy gold. */
+body .top .brand,body .footer .brand{color:var(--nf-text)!important;text-shadow:none}body .top .brand strong,body .footer .brand strong{color:var(--nf-green)!important}
+body .top .brand::after,body .footer .brand::after{content:none!important;display:none!important}
+body .release .purchase-primary{background:var(--nf-green);color:#0a1308;border-color:var(--nf-green);font-weight:750}
+body .purchase-disclosure{min-width:0;margin:8px 0;padding:18px;border:1px solid var(--nf-edge);border-radius:4px;background:#101c1b}body .purchase-disclosure legend{font-weight:700;color:var(--nf-text);padding:0 6px}body .purchase-disclosure p{font-size:.9rem;line-height:1.5;margin:0 0 10px}body .purchase-accept{display:flex;align-items:flex-start;gap:12px;font-size:.9rem;cursor:pointer;margin-top:16px}body .purchase-accept input{width:20px;height:20px;min-height:0;padding:0;margin:2px 0 0;flex:0 0 20px;accent-color:var(--nf-green)}body .checkout-links{display:flex;gap:16px;flex-wrap:wrap;font-size:.9rem}body .checkout-card #checkout-total,body .cart-total{color:var(--nf-green)}body .checkout-card a:not(.action){color:#b2e975}body .checkout-card #checkout-submit{width:100%;justify-content:center;min-height:48px}body .checkout-card #checkout-submit:disabled{opacity:.5;cursor:not-allowed}
