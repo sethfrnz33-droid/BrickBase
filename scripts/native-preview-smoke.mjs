@@ -26,10 +26,12 @@ try{
  await page.route('**/*',r=>{const u=new URL(r.request().url());return u.origin===base||u.protocol==='blob:'||u.protocol==='data:'?r.continue():r.abort();});
  await page.goto(base+'/playground/native/?sw=1');
  assert.equal(await page.evaluate(()=>crossOriginIsolated),true);
+ await page.locator('#setup-panel summary').click();
+ assert.equal(await page.evaluate(()=>{const e=document.querySelector('#setup-panel');return [...e.querySelectorAll('input,select')].every(x=>x.getBoundingClientRect().right<=e.getBoundingClientRect().right+1);}),true);
  const layout=await page.evaluate(()=>{const a=document.querySelector('.console').getBoundingClientRect(),b=document.querySelector('.engine-stim').getBoundingClientRect();return {side:b.left>=a.right-1,aligned:Math.abs(a.top-b.top)<12};});assert.ok(layout.side&&layout.aligned,JSON.stringify(layout));
  const fixture=await readFile(resolve(root,'playground/sample.ini'),'utf8');
  assert.match(fixture,/\[Menu\]\s*menuDialog\s*=\s*main\b/i,'Native demo must declare its main menu');
- const mixtureFixture=fixture.replace('ochBlockSize = 12','ochBlockSize = 14').replace('rpmK = { rpm / 1000 }','lambda = scalar, U16, 12, "", 0.001, 0\nrpmK = { rpm / 1000 }');
+ const mixtureFixture=fixture.replace('demoGain = scalar','useMetricOnInterface = bits, U08, 2, [0:0], "Imperial", "Metric"\nfuelAlgorithm = bits, U08, 2, [1:2], "MAP", "TPS", "MAF", "Other"\nveOverrideMode = bits, U08, 2, [3:4], "None", "MAP", "TPS", "Other"\ndemoGain = scalar').replace('loadBins = array, U16, 12, [4], "kPa", 1, 0, 20, 100, 0','loadBins = array, U16, 12, [4], "kPa", {!(veOverrideMode == 1 || (veOverrideMode == 0 && fuelAlgorithm == 0)) || useMetricOnInterface ? 1 : 0.145038}, 0, 20, 100, 0').replace('yBins = loadBins, map','yBins = loadBins, mapDisplay').replace('rpmK = { rpm / 1000 }','mapDisplay = { useMetricOnInterface ? map : map * 0.145038 }\nrpmK = { rpm / 1000 }').replace('ochBlockSize = 12','ochBlockSize = 14').replace('rpmK = { rpm / 1000 }','lambda = scalar, U16, 12, "", 0.001, 0\nrpmK = { rpm / 1000 }');
  await page.locator('#brick-ini').setInputFiles({name:'mixture-test.ini',mimeType:'text/plain',buffer:Buffer.from(mixtureFixture)});
  await page.locator('#demo').click();
  await page.waitForFunction(()=>document.querySelector('#s-status')?.classList.contains('good')&&Number(document.querySelector('#s-frames')?.textContent)>15,{},{timeout:180000});
@@ -49,6 +51,15 @@ try{
  assert.equal(manifest.stimProtocol,2,"Native simulator protocol must be verified before publishing");
  {
   await page.locator('#stim-idle').click();
+  if(manifest.traceProtocol){
+   await page.locator('#map-open').click();
+   await page.waitForFunction(()=>document.querySelector('#native-trace')?.dataset.valid==='1'&&Math.abs(Number(document.querySelector('#native-trace')?.dataset.x)-850)<1,{},{timeout:90000});
+   const old=await page.locator('#native-trace').getAttribute('data-py');
+   await page.locator('#stim-cruise').click();
+   await page.waitForFunction(old=>{const e=document.querySelector('#native-trace');return e.dataset.valid==='1'&&Math.abs(Number(e.dataset.x)-2800)<1&&Math.abs(Number(e.dataset.y)-65)<.1&&e.dataset.py!==old;},old,{timeout:90000});
+   console.log('Native fuel-table trace moved through conditional INI axes.');
+   await page.locator('#stim-idle').click();
+  }
   await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===850,{},{timeout:90000});
   await page.locator('#stim-cruise').click();
   await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===2800&&Number(document.querySelector('#stim-readback [data-channel="map"]')?.dataset.value)===65,{},{timeout:90000});
