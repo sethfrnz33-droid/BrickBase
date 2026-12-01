@@ -18,7 +18,8 @@
     "LIVE_CHECKOUT_ENABLED": "false",
     "LIVE_ALLOWED_COUNTRIES": "CA",
     "LIVE_SHIPPING_RATES_JSON": "{\"CA\":{\"brickos\":2000}}",
-    "LIVE_SHIPPING_RATES_VERIFIED": "false"
+    "LIVE_SHIPPING_RATES_VERIFIED": "false",
+    "LIVE_WEBHOOK_VERIFIED": "true"
   },
   "durable_objects": {
     "bindings": [
