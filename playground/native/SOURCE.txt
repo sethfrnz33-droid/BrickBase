@@ -1,0 +1,5 @@
+GPLv3+ emulator source: https://github.com/DomenicoGonnelli/gaemboy-3ds-web/tree/4e7b35f99338ca0f5be579e2819ca40c32b8d70b
+Original release: https://github.com/DomenicoGonnelli/gaemboy-3ds-web/tree/0441d8f3e350160fc8487b6c9205eb61bc64765e
+Custom local browser bridge and worker: https://github.com/sethfrnz33-droid/BrickBase/tree/main/playground/native
+Azahar corresponding core source, patches and dependencies are specified in the pinned upstream source tree.
+Brick Tuner Suite is a separate offline native guest application.
