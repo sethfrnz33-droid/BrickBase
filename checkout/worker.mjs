@@ -595,6 +595,23 @@ export async function handleRequest(request,env,stripeFetch,accessFetch,carrierF
 export async function productionRequest(request,env,stripeFetch,accessFetch,carrierFetch){
  const url=new URL(request.url),path=url.pathname;
  if(path==="/api/compatibility/share")return compatibilityShare(request,env);
+ if(path.startsWith("/playground/native/")){
+  if(!["https://brickecu.com","https://www.brickecu.com"].includes(url.origin)||!["GET","HEAD"].includes(request.method))return json({error:"Not found"},404);
+  const relative=path.slice("/playground/native/".length);
+  if(relative.includes("..")||relative.includes("\\")||relative.startsWith("."))return json({error:"Not found"},404);
+  const asset=await env.ASSETS.fetch(request);
+  if(!asset.ok)return asset;
+  const h=new Headers(asset.headers);
+  h.set("cross-origin-opener-policy","same-origin");
+  h.set("cross-origin-embedder-policy","require-corp");
+  h.set("cross-origin-resource-policy","same-origin");
+  h.set("referrer-policy","no-referrer");h.set("x-content-type-options","nosniff");
+  h.set("permissions-policy","camera=(), microphone=(), geolocation=(), usb=(), serial=(), bluetooth=()");
+  h.set("content-security-policy","default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+  if(relative.endsWith(".wasm"))h.set("content-type","application/wasm");
+  return new Response(asset.body,{status:asset.status,headers:h});
+ }
+
  if(path.startsWith("/playground/browser/")&&["https://brickecu.com","https://www.brickecu.com"].includes(url.origin)){
   if(!["GET","HEAD"].includes(request.method))return json({error:"Method not allowed"},405);
   const filename=path.slice("/playground/browser/".length)||"index.html";

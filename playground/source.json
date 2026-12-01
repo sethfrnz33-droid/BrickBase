@@ -1,7 +1,7 @@
 {
   "sourceRepository": "sethfrnz33-droid/BrickOS",
-  "sourceCommit": "ca883c8a232ccd5978342d47a09db61345b2263b",
-  "release": "R69",
+  "sourceCommit": "8bc8b8e7cb676c2b9b689fdefbf2f1950ed0e2f0",
+  "release": "R70",
   "sourceFiles": {
     "app.js": "a6e5fb44f962036c3498704c3686fa941f6baf2c",
     "app.css": "e6b680d39d58bc9eaa4d2bea9d9c44c12a6fdd2a",
@@ -26,5 +26,6 @@
       "path": "apps/3ds/art/ecu_indicator_state_master/060_wi_fi_connected/wi_fi_connected_on.png",
       "sha": "d7589e739fd20a27b707a185375356ab327f7a66"
     }
-  }
+  },
+  "nativeEmulatorCommit": "6b6285edbf145073247a43fd7cbe7ad1497e483f"
 }

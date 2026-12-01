@@ -1,0 +1,7 @@
+# Actual 3DS native browser preview
+
+The compatibility lab no longer uses an HTML approximation of the handheld. A real offline-only Brick Tuner Suite .3dsx is built from the selected BrickOS branch and executed by the GPL Azahar WebAssembly port, pinned at `6b6285edbf145073247a43fd7cbe7ad1497e483f`. The emulator uses native framebuffer rendering and its existing controls. A visitor's INI is copied into an ephemeral virtual SD card, never uploaded. Replay bytes are explicitly synthetic or supplied matching capture bytes; native parser limitations still apply.
+
+The private BrickOS workflow produces a public-ready `native` directory as a build artifact. Publish only that directory to `playground/native/` after smoke testing; the native application source stays in BrickOS. The lab enables launch only when a manifest is deployed. No fake UI is shown if the executable is missing.
+
+For updates, run the native preview workflow on the active INI development branch, run `node scripts/sync-playground.mjs ../BrickOS` on the same revision, and publish the new native artifact. The upstream emulator build and patch scripts are pinned and fail if expected interfaces change. The emulator's GPL corresponding source is linked in SOURCE.txt; the native .3dsx is a separate guest application.
