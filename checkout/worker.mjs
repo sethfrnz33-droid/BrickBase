@@ -1,9 +1,9 @@
 import {canadaPostHealth,storeShippingQuote,domesticRates} from "./canadapost-health.mjs";
-import {gmailConfigured,gmailHealth,notifyShipping,notifyPacking,notifyConfirmation,notifyRefundOwner,notifyRefundCustomer,notificationStatus} from "./gmail-notifications.mjs";
+import {gmailConfigured,gmailHealth,notifyShipping,notifyPacking,notifyConfirmation,notifyMerchantOrder,notifyRefundOwner,notifyRefundCustomer,notificationStatus} from "./gmail-notifications.mjs";
 export {ShippingNotification} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs,deskCss,liveDeskHtml,liveDeskJs} from "./order-desk-assets.mjs";
-const LIVE_BUILD = "private-sandbox-v3";
+const LIVE_BUILD = "merchant-order-notice-v1";
 const JSON_HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex"};
 const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
 // Separate test and live credentials, APIs, webhooks and dashboards. Live creation fails closed.
@@ -180,11 +180,13 @@ async function orderWebhook(request,env,stripeFetch){
       body:new URLSearchParams({"metadata[brick_verified_paid]":"1","metadata[brick_order_reference]":order.reference}),signal:AbortSignal.timeout(15000)
     });
     if(!response.ok)throw Error("stripe write");
-    if(live&&shippingMismatch(session))return json({received:true,state:"paid",shippingReview:true});
-    const notification=await notifyConfirmation({...order,id:session.id,email:sandbox?env.ORDER_ACCESS_EMAIL:session.customer_details?.email||""},env);
-    // Stripe can safely retry known pre-send failures. Uncertain sends require owner review.
-    if(notification.state==="retryable"||notification.state==="unavailable")return json({received:true,state:"paid",notification:notification.state},503);
-    return json({received:true,state:"paid",notification:notification.state});
+    const emailOrder={...order,id:session.id,email:sandbox?env.ORDER_ACCESS_EMAIL:session.customer_details?.email||""};
+    const merchant=live?await notifyMerchantOrder(emailOrder,env):null;
+    const held=live&&shippingMismatch(session);
+    const notification=held?{state:"shipping_hold"}:await notifyConfirmation(emailOrder,env);
+    // Separate persistent claims permit retry of either message without duplicating the other.
+    const retry=[notification,merchant].some(n=>n&&(["retryable","unavailable"].includes(n.state)||live&&n.state==="not_configured"));
+    return json({received:true,state:"paid",notification:notification.state,...(merchant?{merchantNotification:merchant.state}:{}),...(held?{shippingReview:true}:{})},retry?503:200);
   }catch{return json({error:"Order verification unavailable; retry delivery"},502);}
 }
 
@@ -290,7 +292,7 @@ async function adminOrders(request,env,stripeFetch){
    const order=adminOrder(session,env.ORDER_ACCESS_EMAIL);
    if(session.id!==input.id||!order)return json({error:"A paid order is required"},409);
    const review=await paymentReview(session,stripeFetch,key);if(review.state!=="clear")return json({error:"Notification blocked: "+review.reason},409);
-   return json({test:!providerLive,notification:await notifyConfirmation(order,env)});
+   return json({test:!providerLive,notification:await notifyConfirmation(order,env),...(live?{merchantNotification:await notifyMerchantOrder(order,env)}:{})});
   }
   if(input?.action==="packing_email"){
    if(!validSessionId(input.id))return json({error:"Invalid order reference"},400);
