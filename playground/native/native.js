@@ -61,6 +61,8 @@ function frame(now){
  }
  requestAnimationFrame(frame);
 }
+let warmCore=null;function preloadCore(){if(!warmCore){warmCore=import('../browser/core.mjs');warmCore.catch(()=>{warmCore=null;});}return warmCore;}
+let warmWorker=null;function preloadWorker(){if(!warmWorker){warmWorker=new Worker('./native-worker.js?v=13',{type:'module'});warmWorker.onerror=()=>{warmWorker?.terminate();warmWorker=null;};}return warmWorker;}
 let warmRom=null;function preloadRom(){if(!warmRom&&manifest?.guestSha256){warmRom=checkedFile('./homebrew/BrickTunerSuite.3dsx?v='+manifest.guestSha256,manifest.guestSha256);warmRom.catch(()=>{warmRom=null;});}return warmRom;}
 async function checkedFile(path,sha){const r=await fetch(path,{cache:'force-cache'});if(!r.ok)throw Error('Missing '+path+' (HTTP '+r.status+')');const b=await r.arrayBuffer();if(sha){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');if(hash!==sha)throw Error('Native executable verification failed');}return b;}
 async function boot(){
@@ -73,12 +75,12 @@ async function boot(){
   const tune=$('brick-msq').files[0];if(tune)p.msq=await readMsq(tune);
   if(!p.raw){const r=await fetch('../sample.ini');if(!r.ok)throw Error('Sample INI unavailable');p={...p,raw:await r.text(),demo:true};}
   if(typeof p.raw!=='string'||new TextEncoder().encode(p.raw).length>2097152)throw Error('Invalid INI');
-  let bytes=null,pages=[];try{const {buildTsDefinition,parseTsReplayFixture}=await import('../browser/core.mjs');const d=buildTsDefinition(p.raw,p.flags||{}),n=d.protocol.outputSize;stimDefinition=d;populateBindings(d);populateMaps(d);if(Number.isSafeInteger(n)&&n>0&&n<=3072&&!Object.keys(p.flags||{}).length){if(p.fixture){const c=parseTsReplayFixture(p.fixture);if(c.signature===d.protocol.signature&&c.output.length===n){bytes=new Uint8Array(c.output);let total=0;for(const [page,data] of c.pages){if(page>=1&&page<=64&&data.length<=2097152&&total+data.length<=4194304){pages.push({page,data:new Uint8Array(data)});total+=data.length;}}}}else{bytes=null; /* native ECU model generates live values from INI fields */}}}catch{}
+  let bytes=null,pages=[];try{const {buildTsDefinition,parseTsReplayFixture}=await preloadCore();const d=buildTsDefinition(p.raw,p.flags||{}),n=d.protocol.outputSize;stimDefinition=d;populateBindings(d);populateMaps(d);if(Number.isSafeInteger(n)&&n>0&&n<=3072&&!Object.keys(p.flags||{}).length){if(p.fixture){const c=parseTsReplayFixture(p.fixture);if(c.signature===d.protocol.signature&&c.output.length===n){bytes=new Uint8Array(c.output);let total=0;for(const [page,data] of c.pages){if(page>=1&&page<=64&&data.length<=2097152&&total+data.length<=4194304){pages.push({page,data:new Uint8Array(data)});total+=data.length;}}}}else{bytes=null; /* native ECU model generates live values from INI fields */}}}catch{}
   if(p.msq){if(manifest.sourceCommit==='a7cf6a066930d63050245720fde56eb7d0f9a5d2')throw Error('The MSQ-capable simulator has not been deployed yet');if(Object.keys(p.flags||{}).length)throw Error('Native MSQ preview does not yet support project flag overrides');const result=encodeMsq(p.raw,p.flags||{},p.msq,{native:true});if(!result.imported)throw Error('No MSQ constants could be mapped to the native INI');pages=[...result.pages].map(([page,data])=>({page,data}));$('tune-status').textContent=p.msq.name+' — '+result.imported+' / '+result.total+' imported, '+Object.keys(result.errors).length+' unresolved; '+result.missing.length+' INI fields not imported.';}
   const rom=await romPromise;warmRom=null;if(new TextDecoder().decode(new Uint8Array(rom,0,4))!=='3DSX')throw Error('Invalid guest executable');
   const sw=new URLSearchParams(location.search).has('sw')||!canvas.transferControlToOffscreen;let target=null;if(!sw){try{target=canvas.transferControlToOffscreen();}catch{}}
   if(!target)ctx=canvas.getContext('2d',{willReadFrequently:true});
-  worker=new Worker('./native-worker.js?v=12',{type:'module'});
+  worker=preloadWorker();warmWorker=null;
   worker.onerror=e=>fail('Emulator worker failed: '+e.message);
   worker.onmessage=({data})=>{if(data.type==='error')fail(data.message);else if(data.type==='log'){log.textContent=(log.textContent+data.line+'\n').slice(-24000);}else if(data.type==='stim-ack'){showStimAck(data.ack);}else if(data.type==='stim-written'){stimInFlight=false;flushStim();}else if(data.type==='trace'){showTrace(data.trace);}else if(data.type==='ready'){if(data.size!==360){fail('Incompatible emulator shared-memory ABI');return;}memory=data.memory;base=data.base;views();lastProgress=performance.now();$('stim-status').textContent=manifest.stimProtocol===2?'Waiting for native ECU telemetry acknowledgement…':'This published executable does not support live engine controls.';sendStim();$('map-open').disabled=!manifest.traceProtocol;requestAnimationFrame(frame);}};
   $('setup-panel').open=false;worker.postMessage({type:'boot',rom,ini:p.raw,bytes,pages,canvas:target,scale:target?Number($('render-scale').value):1,stim:stimPacket(),bindings:stimBindings(),seq:++stimSequence},target?[rom,target]:[rom]);$('restart').disabled=false;lower.focus();
@@ -95,7 +97,7 @@ const stimInputs=stimDefs.map(([id,label,min,max,step,initial,unit])=>{
  const input=document.createElement('input');input.type=id==='lambda'?'hidden':'range';input.id=l.htmlFor;
  input.min=min;input.max=max;input.step=step;input.value=initial;
  const display=()=>{const v=Number(input.value).toFixed(id==='lambda'?3:step<1?(step===.01?2:1):0)+(unit?' '+unit:'');if(output.textContent!==v)output.textContent=v;};
- input.addEventListener('input',()=>{stopDrive();$('stim-profile').value='manual';driveElapsed=0;if(id==='lambda')stimInputs[3].input.value=String(Number(input.value)*stoichAFR);if(id==='afr'||id==='lambda')syncMixture();display();sendStim();});
+ input.addEventListener('input',()=>{stopDrive(false);$('stim-profile').value='manual';driveElapsed=0;if(id==='lambda')stimInputs[3].input.value=String(Number(input.value)*stoichAFR);if(id==='afr'||id==='lambda')syncMixture();display();sendStim();});
  box.append(l,input);
  $('stim-grid').append(box);display();return {input,display};
 });
@@ -145,17 +147,17 @@ function showStimAck(text){
  const seq=Number(head[1]);if(!Number.isSafeInteger(seq)||seq<stimLastAck)return;stimLastAck=seq;stimAckAt=performance.now();
  const readback=lines.map(line=>{const [i,name,value]=line.split(' ');return {signal:Number(i),name,value:Number(value)};}).filter(x=>x.signal>=1&&x.signal<=9&&Number.isFinite(x.value));
  $('stim-status').textContent=head[2]==='1'?'Native ECU received '+readback.length+' signal groups · frame '+head[3]:'Manual stimulation disabled · frame '+head[3];
- $('stim-status').dataset.ack=String(seq);$('stim-status').dataset.frame=head[3];const snapshot=JSON.stringify(readback);if(snapshot===lastReadback)return;lastReadback=snapshot;$('stim-readback').replaceChildren(...readback.map(x=>{const p=document.createElement('div');p.dataset.channel=x.name;p.dataset.value=String(x.value);p.textContent=x.name+': '+x.value.toFixed(2);return p;}));
+ $('stim-status').dataset.ack=String(seq);$('stim-status').dataset.frame=head[3];const snapshot=JSON.stringify(readback);if(snapshot===lastReadback)return;lastReadback=snapshot;const root=$('stim-readback'),nodes=[...root.children];for(let i=0;i<readback.length;i++){const x=readback[i],p=nodes[i]||root.appendChild(document.createElement('div'));p.dataset.channel=x.name;p.dataset.value=String(x.value);const label=x.name+': '+x.value.toFixed(2);if(p.textContent!==label)p.textContent=label;}while(root.children.length>readback.length)root.lastElementChild.remove();
 }
 setInterval(()=>{if(worker&&memory&&manifest?.stimProtocol===2&&stimSent&&performance.now()-(stimAckAt||stimSent)>3500)$('stim-status').textContent='Native telemetry acknowledgement stalled; input is not confirmed.';},1000);
-let driving=false,driveStarted=0,driveElapsed=0,lastDriveTick=0,driveRaw=null;
-function setStim(v){driveRaw=v;v.forEach((x,i)=>{if(i===4)return;stimInputs[i].input.value=i===3?x*stoichAFR/14.7:x;stimInputs[i].display();});syncMixture();sendStim();}
-function stopDrive(){driving=false;driveRaw=null;$('stim-play').textContent='Play drive';$('stim-play').setAttribute('aria-pressed','false');$('stim-clock').textContent='Manual / paused';}
+let driving=false,driveStarted=0,driveElapsed=0,lastDriveTick=0,driveRaw=null,lastDriveDisplay=0;
+function setStim(v,display=true){driveRaw=v;if(display){v.forEach((x,i)=>{if(i===4)return;stimInputs[i].input.value=i===3?x*stoichAFR/14.7:x;stimInputs[i].display();});syncMixture();}sendStim();}
+function stopDrive(sync=true){if(sync&&driving&&driveRaw){const v=driveRaw;driving=false;setStim(v);}driving=false;driveRaw=null;$('stim-play').textContent='Play drive';$('stim-play').setAttribute('aria-pressed','false');$('stim-clock').textContent='Manual / paused';}
 function driveTick(now){
  if(driving&&now-lastDriveTick>=1000/30){
   lastDriveTick=now;driveElapsed=(now-driveStarted)/1000;
-  setStim(drivingSample($('stim-profile').value,driveElapsed));
-  $('stim-clock').textContent='Synthetic drive · '+driveElapsed.toFixed(1)+' s';
+  const display=now-lastDriveDisplay>=125;if(display)lastDriveDisplay=now;setStim(drivingSample($('stim-profile').value,driveElapsed),display);
+  if(display)$('stim-clock').textContent='Synthetic drive · '+driveElapsed.toFixed(1)+' s';
  }
  requestAnimationFrame(driveTick);
 }
@@ -165,4 +167,4 @@ $('stim-play').onclick=()=>{if(driving){stopDrive();return;}if($('stim-profile')
 $('stim-enable').onchange=()=>{if(!$('stim-enable').checked)stopDrive();sendStim();};
 for(const [id,v] of Object.entries({idle:[850,35,3,14.7,1,87,29,13.8,30],cruise:[2800,65,25,14.7,1,87,31,13.8,55],pull:[6500,180,100,12,.82,92,45,13.6,125],stop:[0,100,0,14.7,1,87,29,12.5,0]}))$('stim-'+id).onclick=()=>{stopDrive();driveElapsed=0;$('stim-profile').value='manual';$('stim-enable').checked=true;setStim(v);};
 $('restart').onclick=()=>location.reload();start.onclick=boot;
-(async()=>{try{const r=await fetch('./manifest.json',{cache:'no-store'});if(!r.ok)throw Error('Build has not been published');manifest=await r.json();if(!manifest.ready||manifest.offlineOnly!==true||manifest.emulatorCommit!=='4e7b35f99338ca0f5be579e2819ca40c32b8d70b')throw Error('Verified build unavailable');start.disabled=false;preloadRom();status.textContent='Ready — '+manifest.sourceCommit.slice(0,8)+' native build.';if(manifest.stimProtocol!==2){$('stim-status').textContent='Live simulator unavailable in this executable revision.';for(const el of document.querySelectorAll('.engine-stim input,.engine-stim button,.engine-stim select'))el.disabled=true;}}catch(e){status.textContent=e.message;}})();
+(async()=>{try{const r=await fetch('./manifest.json',{cache:'no-store'});if(!r.ok)throw Error('Build has not been published');manifest=await r.json();if(!manifest.ready||manifest.offlineOnly!==true||manifest.emulatorCommit!=='4e7b35f99338ca0f5be579e2819ca40c32b8d70b')throw Error('Verified build unavailable');start.disabled=false;preloadRom();preloadCore();if(crossOriginIsolated&&typeof SharedArrayBuffer!=='undefined')preloadWorker();status.textContent='Ready — '+manifest.sourceCommit.slice(0,8)+' native build.';if(manifest.stimProtocol!==2){$('stim-status').textContent='Live simulator unavailable in this executable revision.';for(const el of document.querySelectorAll('.engine-stim input,.engine-stim button,.engine-stim select'))el.disabled=true;}}catch(e){status.textContent=e.message;}})();

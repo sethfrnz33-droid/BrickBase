@@ -49,6 +49,7 @@ try{
  await page.waitForFunction(n=>Number(document.querySelector('#s-frames')?.textContent)>n+10,before,{timeout:60000});
  const manifest=JSON.parse(await readFile(resolve(root,'playground/native/manifest.json'),'utf8'));
  assert.equal(manifest.stimProtocol,2,"Native simulator protocol must be verified before publishing");
+ assert.equal(manifest.traceProtocol,1,"Native map tracer is required; do not publish a guest without it");
  {
   await page.locator('#stim-idle').click();
   if(manifest.traceProtocol){
