@@ -3,7 +3,7 @@ import {gmailConfigured,gmailHealth,notifyShipping,notifyPacking,notifyConfirmat
 export {ShippingNotification} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs,deskCss,liveDeskHtml,liveDeskJs} from "./order-desk-assets.mjs";
-const LIVE_BUILD = "private-sandbox-v2";
+const LIVE_BUILD = "private-sandbox-v3";
 const JSON_HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex"};
 const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
 // Separate test and live credentials, APIs, webhooks and dashboards. Live creation fails closed.
@@ -351,7 +351,7 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
     return adminOrders(request,env,stripeFetch);
    }
    if(p===prefix+"/confirmation")return confirmation(request,env,stripeFetch);
-   if(p===prefix+"/options"&&request.method==="GET")return json(options(env));
+   if(p===prefix+"/options"&&request.method==="GET")return json({...options(env),build:LIVE_BUILD,missing:Object.entries(launchChecks(env)).filter(([,ok])=>!ok).map(([name])=>({restrictedKey:"STRIPE_SANDBOX_KEY (restricted rk_test_ key)",webhook:"STRIPE_SANDBOX_WEBHOOK_SECRET (whsec_ signing secret)",rateLimitReady:"Cloudflare rate-limit bindings"}[name]||name))});
    if(p===prefix+"/session"){ /* use shared checkout creation below */ }
    else if(request.method==="GET"&&["/sandbox",page,"/checkout-sandbox.js","/order-desk-sandbox","/order-desk-sandbox.js"].includes(p)){
     const isDesk=p.startsWith("/order-desk-sandbox"),isJs=p.endsWith(".js");
@@ -363,7 +363,7 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
     }else{
      const asset=await env.ASSETS.fetch(new Request(ORDER_ORIGIN+(isJs?"/checkout-live.js":"/checkout-live.html")));
      if(!asset.ok)return json({error:"Sandbox asset unavailable"},502);
-     body=(await asset.text()).replaceAll("/api/checkout-live/","/api/checkout-sandbox/").replaceAll("/checkout-live.js","/checkout-sandbox.js").replaceAll("order.test!==false","order.test!==true").replaceAll("data.test!==false","data.test!==true").replaceAll("reply.test!==false","reply.test!==true").replaceAll("q.test!==false","q.test!==true");
+     body=(await asset.text()).replaceAll("/api/checkout-live/","/api/checkout-sandbox/").replaceAll("/checkout-live.js","/checkout-sandbox.js").replaceAll("order.test!==false","order.test!==true").replaceAll("data.test!==false","data.test!==true").replaceAll("reply.test!==false","reply.test!==true").replaceAll("q.test!==false","q.test!==true").replace('status.textContent="Online orders are not open yet.";','status.textContent="Sandbox not ready: "+(data.missing?.join("; ")||"check sandbox configuration");');
      if(!isJs)body=body.replace("Order Brick ECU","SANDBOX — TEST ONLY").replace("Brick ECU · Preorder","TEST ONLY — No real money").replace("Brick ECU · Order","TEST ONLY — Sandbox order").replace("</main>",'<p><a href="/order-desk-sandbox">Sandbox order dashboard</a></p></main>');
     }
     return new Response(body,{headers:{"content-type":isJs?"text/javascript; charset=utf-8":"text/html; charset=utf-8","cache-control":"private, no-store","x-robots-tag":"noindex, nofollow","referrer-policy":"no-referrer","content-security-policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"}});
@@ -466,14 +466,14 @@ export async function productionRequest(request,env,stripeFetch,accessFetch,carr
   if(url.origin!==ORDER_ORIGIN)return json({error:"Not found"},404);
   if(await orderAccessResult(request,env,accessFetch)!=="OK")return json({error:"Access denied"},403);
   if(request.method!=="GET")return json({error:"Method not allowed"},405);
-  return json({build:LIVE_BUILD,enabled:env.SANDBOX_ENABLED==="true",keyConfigured:typeof env.STRIPE_SANDBOX_KEY==="string"&&/^rk_test_[A-Za-z0-9]+$/.test(env.STRIPE_SANDBOX_KEY.trim()),webhookConfigured:typeof env.STRIPE_SANDBOX_WEBHOOK_SECRET==="string"&&env.STRIPE_SANDBOX_WEBHOOK_SECRET.startsWith("whsec_"),deployment:env.CF_VERSION_METADATA?.id??null});
+  return json({build:LIVE_BUILD,enabled:env.SANDBOX_ENABLED==="true",keyConfigured:typeof env.STRIPE_SANDBOX_KEY==="string"&&/^rk_test_[A-Za-z0-9]+$/.test(env.STRIPE_SANDBOX_KEY.trim()),webhookConfigured:typeof env.STRIPE_SANDBOX_WEBHOOK_SECRET==="string"&&env.STRIPE_SANDBOX_WEBHOOK_SECRET.startsWith("whsec_"),rateLimitReady:typeof env.CHECKOUT_QUOTE_LIMIT?.limit==="function"&&typeof env.CHECKOUT_SESSION_LIMIT?.limit==="function",deployment:env.CF_VERSION_METADATA?.id??null});
  }
  if(/^\/api\/checkout-sandbox(?:\/|$)/i.test(path)||["/sandbox","/checkout-sandbox.html","/checkout-sandbox.js","/order-desk-sandbox","/order-desk-sandbox.js"].includes(path)){
   if(env.SANDBOX_ENABLED!=="true"){
    if(url.origin===ORDER_ORIGIN&&path==="/sandbox"&&await orderAccessResult(request,env,accessFetch)==="OK")return json({error:"Sandbox disabled in active Worker",build:LIVE_BUILD,statusURL:ORDER_ORIGIN+"/sandbox-status"},503);
    return json({error:"Not found"},404);
   }
-  const isolated={...env,STRIPE_LIVE_KEY:env.STRIPE_SANDBOX_KEY,STRIPE_LIVE_WEBHOOK_SECRET:env.STRIPE_SANDBOX_WEBHOOK_SECRET,STRIPE_REFUND_KEY:env.STRIPE_SANDBOX_KEY,LIVE_REFUNDS_ENABLED:"true",LIVE_CHECKOUT_ENABLED:"true",LIVE_ALLOWED_COUNTRIES:"CA",LIVE_TAX_MODE:"no_collection_confirmed",LIVE_SHIPPING_RATES_VERIFIED:"true",LIVE_TERMS_APPROVED:"true",LIVE_WEBHOOK_VERIFIED:"true"};
+  const isolated={...env,CHECKOUT_QUOTE_LIMIT:env.CHECKOUT_QUOTE_LIMIT,CHECKOUT_SESSION_LIMIT:env.CHECKOUT_SESSION_LIMIT,ASSETS:env.ASSETS,SHIPPING_NOTIFICATIONS:env.SHIPPING_NOTIFICATIONS,STRIPE_LIVE_KEY:env.STRIPE_SANDBOX_KEY,STRIPE_LIVE_WEBHOOK_SECRET:env.STRIPE_SANDBOX_WEBHOOK_SECRET,STRIPE_REFUND_KEY:env.STRIPE_SANDBOX_KEY,LIVE_REFUNDS_ENABLED:"true",LIVE_CHECKOUT_ENABLED:"true",LIVE_ALLOWED_COUNTRIES:"CA",LIVE_TAX_MODE:"no_collection_confirmed",LIVE_SHIPPING_RATES_VERIFIED:"true",LIVE_TERMS_APPROVED:"true",LIVE_WEBHOOK_VERIFIED:"true"};
   return sandboxCheckout.handleRequest(request,isolated,stripeFetch,accessFetch,carrierFetch);
  }
  if(/^\/api\/checkout-test(?:\/|$)/i.test(path)||/^\/checkout-test(?:[./]|$)/i.test(path)||/^\/order-desk-test(?:[./]|$)/i.test(path)||/^\/test(?:\/|$)/i.test(path))return json({error:"Not found"},404);
