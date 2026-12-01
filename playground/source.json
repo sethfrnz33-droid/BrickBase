@@ -1,0 +1,30 @@
+{
+  "sourceRepository": "sethfrnz33-droid/BrickOS",
+  "sourceCommit": "ca883c8a232ccd5978342d47a09db61345b2263b",
+  "release": "R69",
+  "sourceFiles": {
+    "app.js": "a6e5fb44f962036c3498704c3686fa941f6baf2c",
+    "app.css": "e6b680d39d58bc9eaa4d2bea9d9c44c12a6fdd2a",
+    "core.mjs": "bc1a1358189923aed6bd29e136720e6b81e14f47",
+    "ini-fast-cache.mjs": "53601a4015fbd042fa90149c8f9174180bdc8cf2",
+    "index.html": "dd38e54e23a69ea1596401a5d967279e8fcc6953"
+  },
+  "artwork": {
+    "face.png": {
+      "path": "apps/3ds/art/gauge_runtime/gauge_preset/faces/00_e46_touring.png",
+      "sha": "78aadfdeb934f95724b7c79faef12592c24b4632"
+    },
+    "housing.png": {
+      "path": "apps/3ds/art/gauge_runtime/gauge_preset/housings/00_e46_touring.png",
+      "sha": "4912d2bcb66d895ca316bb40c26211a39389159a"
+    },
+    "needle.png": {
+      "path": "apps/3ds/art/gauge_runtime/gauge_preset/needles/00_e46_touring.png",
+      "sha": "aa8556a84927108ed84dc932f05f00a5eb1f2732"
+    },
+    "wifi.png": {
+      "path": "apps/3ds/art/ecu_indicator_state_master/060_wi_fi_connected/wi_fi_connected_on.png",
+      "sha": "d7589e739fd20a27b707a185375356ab327f7a66"
+    }
+  }
+}

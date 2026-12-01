@@ -1,0 +1,21 @@
+
+function websitePreviewStart(){
+ S.connected=false;S.ecuSignature='';S.route='overview';render();
+ document.addEventListener('click',e=>{const link=e.target.closest?.('a[href]');if(link){e.preventDefault();}},true);
+ window.addEventListener('message',async e=>{
+  if(e.source!==parent||!['https://brickecu.com','https://www.brickecu.com'].includes(e.origin)||e.data?.type!=='brickos-preview')return;
+  const {raw,file,flags,values,fixture}=e.data;
+  if(typeof raw!=='string'||raw.length>2097152)return;
+  try{
+   clearCalibrationSession();S.connected=false;S.ecuSignature='';S.rawIni=raw;S.definition=parseIni(raw);S.iniRevision='website-demo';S.signatureMismatch=false;
+   for(const key of Object.keys(websiteValues))delete websiteValues[key];
+   for(const [key,value] of Object.entries(values||{}))if(typeof value==='number'&&Number.isFinite(value))websiteValues[key]=value;
+   S.latest=null;S.gaugeSlots=[];S.scopeNames=[];S.route='overview';rebuildTs();
+   offlineProject=openProject(raw,String(file||'Preview'),flags||{});
+   if(fixture){try{const f=parseTsReplayFixture(fixture);if(f.signature!==offlineProject.properties.signature)throw Error('Capture signature mismatch');offlineProject.replayResult=replayTsSnapshot(raw,offlineProject.flags,f.pages,f.output,offlineProject.values);offlineProject.replayMessage='Local replay — '+file;}catch(err){offlineProject.replayMessage=String(err.message||err);}}
+   render();
+  }catch(err){toast('Preview: '+String(err.message||err),true);}
+ });
+ parent.postMessage({type:'brickos-preview-ready'},'*');
+}
+websitePreviewStart();

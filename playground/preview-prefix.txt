@@ -1,0 +1,4 @@
+/* Website-only adapter: no native bridge, no ECU communication. */
+const websiteValues=Object.create(null);
+const fetch=async()=>new Response(JSON.stringify({error:'Offline website preview — no device I/O'}),{status:503,headers:{'content-type':'application/json'}});
+class XMLHttpRequest { constructor(){throw Error('Device upload unavailable in the website preview');} }
