@@ -4,6 +4,7 @@ const upper=$('upper-screen'),lower=$('lower-screen'),upperCtx=upper.getContext(
 upperCtx.imageSmoothingEnabled=false;lowerCtx.imageSmoothingEnabled=false;
 const off={status:0,seq:4,width:8,height:12,ptr:16,buttons:24,x:28,y:32,touch:36,lx:40,ly:44,frames:48,fps:64,msgseq:72,msg:76,rx:332,ry:336,audioWrite:348,audioRead:352};
 const keys={ArrowUp:4,ArrowDown:5,ArrowLeft:6,ArrowRight:7,KeyX:8,KeyZ:0,KeyS:9,KeyA:1,KeyQ:10,KeyW:11,Enter:3,Backspace:2};
+const comboKey='KeyE',comboMask=(1<<10)|(1<<11);
 const axes={KeyJ:['lx',-1],KeyL:['lx',1],KeyI:['ly',-1],KeyK:['ly',1]};
 const padMap={0:0,1:8,2:1,3:9,4:10,5:11,6:12,7:13,8:2,9:3,12:4,13:5,14:6,15:7};
 let manifest,worker,memory,base=0,ctx,frameSeq=-1,image,pressed=new Set(),active=new Map(),stick=new Map(),pointer=null,lastMsg=0,lastCount=0,lastProgress=0;
@@ -16,9 +17,9 @@ function touch(e,down){if(read('status')!==2)return;const r=lower.getBoundingCli
 lower.addEventListener('pointerdown',e=>{if(pointer!==null||read('status')!==2||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();lower.focus();pointer=e.pointerId;lower.setPointerCapture(pointer);touch(e,true);});
 lower.addEventListener('pointermove',e=>{if(e.pointerId===pointer)touch(e);});
 for(const ev of ['pointerup','pointercancel','lostpointercapture'])lower.addEventListener(ev,e=>{if(e.pointerId===pointer){write('touch',0);pointer=null;}});
-for(const b of document.querySelectorAll('[data-button]')){
- b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);active.set(e.pointerId,Number(b.dataset.button));b.classList.add('pressed');});
- for(const ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,e=>{active.delete(e.pointerId);if(![...active.values()].includes(Number(b.dataset.button)))b.classList.remove('pressed');});
+for(const b of document.querySelectorAll('[data-button],[data-mask]')){
+ b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);active.set(e.pointerId,b.dataset.mask?Number(b.dataset.mask):1<<Number(b.dataset.button));b.classList.add('pressed');});
+ for(const ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,e=>{active.delete(e.pointerId);if(![...active.values()].includes(b.dataset.mask?Number(b.dataset.mask):1<<Number(b.dataset.button)))b.classList.remove('pressed');});
 }
 for(const el of document.querySelectorAll('[data-stick]')){
  const move=e=>{const r=el.getBoundingClientRect(),x=clamp((e.clientX-r.left)/r.width*2-1),y=clamp((e.clientY-r.top)/r.height*2-1);stick.set(e.pointerId,{side:el.dataset.stick,x,y});el.style.setProperty('--x',x*12+'px');el.style.setProperty('--y',y*12+'px');};
@@ -26,7 +27,7 @@ for(const el of document.querySelectorAll('[data-stick]')){
  el.addEventListener('pointermove',e=>{if(stick.has(e.pointerId))move(e);});
  for(const ev of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(ev,e=>{stick.delete(e.pointerId);el.style.removeProperty('--x');el.style.removeProperty('--y');});
 }
-window.addEventListener('keydown',e=>{if(!worker||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)||(!Object.hasOwn(keys,e.code)&&!Object.hasOwn(axes,e.code)))return;e.preventDefault();pressed.add(e.code);});
+window.addEventListener('keydown',e=>{if(!worker||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)||(!Object.hasOwn(keys,e.code)&&!Object.hasOwn(axes,e.code)&&e.code!==comboKey))return;e.preventDefault();pressed.add(e.code);});
 window.addEventListener('keyup',e=>pressed.delete(e.code));
 function reset(){pressed.clear();active.clear();stick.clear();pointer=null;for(const el of document.querySelectorAll('.pressed'))el.classList.remove('pressed');for(const k of ['buttons','touch','lx','ly','rx','ry'])write(k,0);}
 window.addEventListener('blur',reset);document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
@@ -38,7 +39,8 @@ function frame(now){
   let buttons=0,a={lx:0,ly:0,rx:0,ry:0};
   if(!document.hidden){
    for(const code of pressed){if(Object.hasOwn(keys,code))buttons|=1<<keys[code];if(axes[code])a[axes[code][0]]+=axes[code][1];}
-   for(const b of active.values())buttons|=1<<b;
+   if(pressed.has(comboKey))buttons|=comboMask;
+   for(const mask of active.values())buttons|=mask;
    for(const s of stick.values()){const k=s.side==='left'?'l':'r';a[k+'x']=s.x;a[k+'y']=s.y;}
    const pad=Array.from(navigator.getGamepads?.()||[]).find(Boolean);if(pad){for(const [i,b] of Object.entries(padMap))if(pad.buttons[i]?.pressed)buttons|=1<<b;for(const [i,k] of ['lx','ly','rx','ry'].entries())if(Math.abs(pad.axes[i]||0)>.15&&!a[k])a[k]=pad.axes[i];}
   }
@@ -48,7 +50,7 @@ function frame(now){
   const seq=read('seq');if(seq!==frameSeq){const w=read('width'),h=read('height'),ptr=read('ptr');if(w>0&&h>0&&w*h<=1048576){
    if(ctx&&ptr>0&&ptr+w*h*4<=memory.buffer.byteLength){if(!image||image.width!==w||image.height!==h){canvas.width=w;canvas.height=h;image=new ImageData(w,h);}image.data.set(new Uint8Array(memory.buffer,ptr,w*h*4));ctx.putImageData(image,0,0);}
    // Azahar default layout: 400x240 top, centered 320x240 bottom. Both are exact crops of the native output, not UI recreations.
-   const sw=canvas.width,sh=canvas.height;if(sw&&sh){upperCtx.drawImage(canvas,0,0,sw,sh/2,0,0,400,240);lowerCtx.drawImage(canvas,sw/10,sh/2,sw*0.8,sh/2,0,0,320,240);frameSeq=seq;}
+   const sw=canvas.width,sh=canvas.height;if(sw&&sh){const uw=sw,uh=sh/2,lw=Math.round(sw*.8);if(upper.width!==uw||upper.height!==uh){upper.width=uw;upper.height=uh;upperCtx.imageSmoothingEnabled=false;}if(lower.width!==lw||lower.height!==uh){lower.width=lw;lower.height=uh;lowerCtx.imageSmoothingEnabled=false;}upperCtx.drawImage(canvas,0,0,sw,uh,0,0,uw,uh);lowerCtx.drawImage(canvas,sw/10,uh,sw*.8,uh,0,0,lw,uh);frameSeq=seq;}
   }}
   if(count!==lastCount){lastCount=count;lastProgress=now;mode.textContent='Running';mode.className='good';status.textContent='Native app running locally — use the controls.';}else if(lastProgress&&now-lastProgress>10000){status.textContent='Emulation is slow or stalled. Try software rendering or restart.';}
   $('s-frames').textContent=String(count);$('fps').textContent=new DataView(memory.buffer).getFloat32(base+off.fps,true).toFixed(1)+' fps';
@@ -70,11 +72,23 @@ async function boot(){
   const rom=await checkedFile('./homebrew/BrickTunerSuite.3dsx',manifest.guestSha256);if(new TextDecoder().decode(new Uint8Array(rom,0,4))!=='3DSX')throw Error('Invalid guest executable');
   const sw=new URLSearchParams(location.search).has('sw')||!canvas.transferControlToOffscreen;let target=null;if(!sw){try{target=canvas.transferControlToOffscreen();}catch{}}
   if(!target)ctx=canvas.getContext('2d',{willReadFrequently:true});
-  worker=new Worker('./native-worker.js?v=3',{type:'module'});
+  worker=new Worker('./native-worker.js?v=5',{type:'module'});
   worker.onerror=e=>fail('Emulator worker failed: '+e.message);
-  worker.onmessage=({data})=>{if(data.type==='error')fail(data.message);else if(data.type==='log'){log.textContent=(log.textContent+data.line+'\n').slice(-24000);}else if(data.type==='ready'){if(data.size!==360){fail('Incompatible emulator shared-memory ABI');return;}memory=data.memory;base=data.base;lastProgress=performance.now();requestAnimationFrame(frame);}};
-  worker.postMessage({type:'boot',rom,ini:p.raw,bytes,pages,canvas:target},target?[rom,target]:[rom]);$('restart').disabled=false;lower.focus();
+  worker.onmessage=({data})=>{if(data.type==='error')fail(data.message);else if(data.type==='log'){log.textContent=(log.textContent+data.line+'\n').slice(-24000);}else if(data.type==='ready'){if(data.size!==360){fail('Incompatible emulator shared-memory ABI');return;}memory=data.memory;base=data.base;lastProgress=performance.now();$('stim-status').textContent='Engine simulator controls active for the local guest.';sendStim();requestAnimationFrame(frame);}};
+  worker.postMessage({type:'boot',rom,ini:p.raw,bytes,pages,canvas:target,scale:target?Number($('render-scale').value):1,stim:stimPacket()},target?[rom,target]:[rom]);$('restart').disabled=false;lower.focus();
  }catch(e){fail(String(e.message||e));if(!worker)start.disabled=false;}
 }
+const stimDefs=[
+ ['rpm','RPM',0,9000,50,850,'rpm'],['map','MAP',15,300,1,35,'kPa'],['tps','Throttle',0,100,1,3,'%'],['afr','AFR',9,20,.1,14.7,''],['lambda','Lambda',.65,1.4,.01,1,''],['clt','Coolant',-20,130,1,87,'°C'],['iat','Intake air',-20,100,1,29,'°C'],['battery','Battery',9,16,.1,13.8,'V'],['load','Engine load',0,200,1,30,'%']
+];
+const stimInputs=stimDefs.map(([id,label,min,max,step,initial,unit])=>{const box=document.createElement('div');box.className='stim-channel';const l=document.createElement('label');l.htmlFor='stim-'+id;l.append(document.createTextNode(label));const output=document.createElement('output');output.htmlFor=l.htmlFor;l.append(output);const input=document.createElement('input');input.type='range';input.id=l.htmlFor;input.min=min;input.max=max;input.step=step;input.value=initial;const display=()=>output.textContent=Number(input.value).toFixed(step<1?(step===.01?2:1):0)+(unit?' '+unit:'');input.addEventListener('input',()=>{display();$('stim-auto').checked=false;sendStim();});box.append(l,input);$('stim-grid').append(box);display();return {input,display};});
+function stimPacket(){return [$('stim-enable').checked?1:0,...stimInputs.map(x=>Number(x.input.value))];}
+let stimSent=0;
+function sendStim(){if(worker){worker.postMessage({type:'stim',values:stimPacket()});stimSent=performance.now();}}
+function setStim(v){v.forEach((x,i)=>{stimInputs[i].input.value=x;stimInputs[i].display();});sendStim();}
+$('stim-enable').onchange=sendStim;
+for(const [id,v] of Object.entries({idle:[850,35,3,14.7,1,87,29,13.8,30],cruise:[2800,65,25,14.7,1,87,31,13.8,55],pull:[6500,180,100,12,.82,92,45,13.6,125],stop:[0,100,0,14.7,1,87,29,12.5,0]}))$('stim-'+id).onclick=()=>{$('stim-auto').checked=false;$('stim-enable').checked=true;setStim(v);};
+$('stim-auto').onchange=()=>{$('stim-enable').checked=true;sendStim();};
+setInterval(()=>{if(!$('stim-auto').checked)return;const q=(Math.sin(performance.now()/1800)+1)/2;setStim([850+q*5750,35+q*145,3+q*97,14.7-q*2.7,1-q*.18,87+q*5,29+q*16,13.8-q*.2,30+q*95]);},100);
 $('restart').onclick=()=>location.reload();start.onclick=boot;
 (async()=>{try{const r=await fetch('./manifest.json',{cache:'no-store'});if(!r.ok)throw Error('Build has not been published');manifest=await r.json();if(!manifest.ready||manifest.offlineOnly!==true||manifest.emulatorCommit!=='4e7b35f99338ca0f5be579e2819ca40c32b8d70b')throw Error('Verified build unavailable');start.disabled=false;status.textContent='Ready — '+manifest.sourceCommit.slice(0,8)+' native build.';}catch(e){status.textContent=e.message;}})();

@@ -20,3 +20,22 @@
 .system{margin-top:16px}
 @media(max-width:760px){.lid{padding:24px 8px 16px}.upper-display{width:min(var(--screen-size),calc(100% - 64px))}.lower-display{width:min(calc(var(--screen-size) * .8),calc((100% - 64px) * .8))}.speaker{width:12px;height:24px}.speaker-left{left:8px}.speaker-right{right:8px}.shell{padding:12px 8px}.control-deck{position:static;inset:auto;margin:12px 6px 0;align-items:center}.right .stick{margin:0}.right .cross{order:0}.right .stick{order:0}.system{margin-top:12px}}
 @media(max-width:420px){.upper-display,.lower-display{border-width:5px}.upper-display{width:calc(100% - 44px)}.lower-display{width:calc((100% - 44px) * .8)}.speaker{width:8px}.speaker-left{left:5px}.speaker-right{right:5px}}
+
+/* Keep the lower shell proportional, with controls beside the touchscreen.
+   A real 3DS has its Circle Pad above the D-pad, and ABXY higher than its C-stick. */
+.console{max-width:770px;--screen-size:480px;container-type:inline-size}
+.upper-display canvas,.lower-display canvas{image-rendering:auto}
+.shell{padding:26px 18px 18px}
+.control-deck{inset:26px 21px auto;align-items:start;height:288px;pointer-events:none}
+.left,.right{height:100%;align-content:space-between;gap:0;pointer-events:none}
+.left>* ,.right>*{pointer-events:auto}
+.left .stick{margin-top:30px}.left .dpad{margin-bottom:15px}
+.right .cross{order:0;margin-top:32px}.right .stick{order:1;margin:0 0 26px}
+.shoulders button{width:19%}.shoulders #shoulder-combo{width:24%;border-radius:8px;font-size:.72rem}
+.engine-stim{max-width:770px;margin:24px auto 0;background:#18212a;border:1px solid #435462;border-radius:14px;padding:18px}
+.stim-head{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:18px}.stim-head h2{font-size:1.2rem;color:#f5c84c;margin:0 0 4px}.stim-head p,#stim-status{font-size:.8rem;color:#aebdca;margin:0;line-height:1.5}
+.stim-toggle{font-size:.85rem;white-space:nowrap}.stim-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.stim-channel{display:grid;gap:6px;min-width:0}.stim-channel label{display:flex;justify-content:space-between;gap:8px;font-size:.8rem}.stim-channel output{font-weight:700;color:#f5c84c;white-space:nowrap}.stim-channel input{width:100%;accent-color:#f5c84c;margin:0}.stim-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:18px 0 10px}.stim-actions button{border:1px solid #677786;background:#26333e;color:#eef4fa;padding:8px 14px;border-radius:7px;cursor:pointer}.stim-actions label{font-size:.85rem;margin-left:auto}
+.launch select{background:#11191f;border:1px solid #52616d;border-radius:6px;padding:8px;color:inherit}
+@container(max-width:650px){.control-deck{position:static;inset:auto;height:auto;margin:16px 6px 0}.left,.right{height:auto;display:flex;gap:10px;align-items:center}.left .stick,.left .dpad,.right .cross,.right .stick{margin:0}.right .cross,.right .stick{order:0}}
+@media(max-width:520px){.stim-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stim-head{align-items:flex-start;flex-direction:column;gap:10px}.stim-actions label{margin-left:0}}
