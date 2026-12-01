@@ -41,3 +41,22 @@
 @media(max-width:520px){.stim-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stim-head{align-items:flex-start;flex-direction:column;gap:10px}.stim-actions label{margin-left:0}}
 
 .stim-bindings,.stim-readback{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:12px}.stim-bindings label{display:grid;gap:4px;font-size:.8rem}.stim-bindings select{width:100%;min-width:0;background:#11191f;color:inherit;border:1px solid #52616d;padding:6px;border-radius:4px}.stim-readback div{font: .75rem monospace;color:#9ceab4;overflow-wrap:anywhere}.console #shoulder-combo[data-held=true]{background:#f5c84c;color:#111}
+
+/* Desktop driving workspace: both screens and the live controls stay in view. */
+main{max-width:1550px}
+.drive-workspace{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(340px,1fr);align-items:start;gap:20px}
+.drive-workspace .console{width:100%;margin:0;position:sticky;top:8px;--screen-size:clamp(280px,calc((100dvh - 185px)/1.2),480px)}
+.drive-workspace .engine-stim{margin:0;width:100%;max-width:none;padding:14px;min-width:0}
+.drive-workspace .stim-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.drive-workspace .stim-head{align-items:start;margin-bottom:12px}
+.drive-workspace .stim-actions{margin:12px 0 8px;gap:6px}
+.drive-workspace .stim-actions button{padding:7px 10px}
+.drive-workspace .stim-readback{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+#stim-axis-list{max-height:100px;overflow:auto;overflow-wrap:anywhere;font-size:.75rem}
+.drive-mode{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;margin:0 0 14px;align-items:center}
+.drive-mode label{grid-column:1/-1;font-size:.8rem;font-weight:700}
+.drive-mode select,.drive-mode button{background:#26333e;border:1px solid #677786;border-radius:6px;color:inherit;padding:8px;min-width:0;font:inherit;font-size:.8rem}
+.drive-mode button{cursor:pointer}.drive-mode button[aria-pressed=true]{background:#f5c84c;color:#111}
+#stim-clock{grid-column:1/-1;color:#9ceab4;font-size:.75rem;font-variant-numeric:tabular-nums}
+@media(max-width:920px){.drive-workspace{grid-template-columns:1fr}.drive-workspace .console{position:static;margin:auto}.drive-workspace .engine-stim{max-width:770px;margin:auto}}
+@media(min-width:921px) and (max-height:800px){.drive-workspace .console{--screen-size:clamp(240px,calc((100dvh - 220px)/1.2),420px)}}

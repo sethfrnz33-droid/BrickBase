@@ -26,6 +26,7 @@ try{
  await page.route('**/*',r=>{const u=new URL(r.request().url());return u.origin===base||u.protocol==='blob:'||u.protocol==='data:'?r.continue():r.abort();});
  await page.goto(base+'/playground/native/?sw=1');
  assert.equal(await page.evaluate(()=>crossOriginIsolated),true);
+ const layout=await page.evaluate(()=>{const a=document.querySelector('.console').getBoundingClientRect(),b=document.querySelector('.engine-stim').getBoundingClientRect();return {side:b.left>=a.right-1,aligned:Math.abs(a.top-b.top)<12};});assert.ok(layout.side&&layout.aligned,JSON.stringify(layout));
  const fixture=await readFile(resolve(root,'playground/sample.ini'),'utf8');
  assert.match(fixture,/\[Menu\]\s*menuDialog\s*=\s*main\b/i,'Native demo must declare its main menu');
  await page.locator('#demo').click();
@@ -53,6 +54,12 @@ try{
   await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===4200,{},{timeout:30000});
   await page.locator('#stim-stop').click();
   await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===0,{},{timeout:30000});
+  await page.locator('#stim-profile').selectOption('track');
+  await page.locator('#stim-play').click();
+  await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)>4000,{},{timeout:30000});
+  await page.locator('#stim-play').click();
+  assert.equal(await page.locator('#stim-play').getAttribute('aria-pressed'),'false');
+  console.log('Native driving profile verified through guest RPM readback.');
   console.log('Native telemetry readback verified: RPM 850 -> 2800 -> 4200 -> 0, MAP 65 kPa.');
  }
  await page.screenshot({path:'native-preview-smoke.png',fullPage:true});

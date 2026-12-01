@@ -6,6 +6,8 @@ on:
       - 'playground/native-guest/**'
       - 'playground/sample.ini'
       - 'scripts/native-preview-smoke.mjs'
+      - 'playground/native/driving-profiles.mjs'
+      - 'scripts/driving-profiles-test.mjs'
       - 'playground/native/native.js'
       - 'playground/native/native-worker.js'
       - 'playground/native/native.css'
@@ -46,6 +48,7 @@ jobs:
           node --input-type=module -e 'import fs from "node:fs";const read=f=>fs.readFileSync("playground/native-guest/"+f,"utf8").trim();fs.writeFileSync("playground/native/manifest.json",JSON.stringify({ready:true,offlineOnly:true,stimProtocol:2,sourceCommit:read("source-commit.txt"),guestSha256:read("sha256.txt"),emulatorCommit:"4e7b35f99338ca0f5be579e2819ca40c32b8d70b",runtimeCommit:"0441d8f3e350160fc8487b6c9205eb61bc64765e"},null,2)+"\n");'
       - name: Boot and exercise real native framebuffer
         run: |
+          node scripts/driving-profiles-test.mjs
           node scripts/msq-import-test.mjs
           npm install --no-save --no-package-lock playwright
           npx playwright install --with-deps chromium

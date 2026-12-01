@@ -1,3 +1,4 @@
+import {drivingSample} from './driving-profiles.mjs?v=8';
 import {readMsq,encodeMsq,loadPreview} from '../msq.mjs';
 const $=id=>document.getElementById(id),canvas=$('screen'),start=$('demo'),status=$('game-status'),log=$('log'),mode=$('s-status');
 const upper=$('upper-screen'),lower=$('lower-screen'),upperCtx=upper.getContext('2d',{alpha:false}),lowerCtx=lower.getContext('2d',{alpha:false});
@@ -7,7 +8,7 @@ const keys={ArrowUp:4,ArrowDown:5,ArrowLeft:6,ArrowRight:7,KeyX:8,KeyZ:0,KeyS:9,
 const comboKey='KeyE',comboMask=(1<<10)|(1<<11);
 const axes={KeyJ:['lx',-1],KeyL:['lx',1],KeyI:['ly',-1],KeyK:['ly',1]};
 const padMap={0:0,1:8,2:1,3:9,4:10,5:11,6:12,7:13,8:2,9:3,12:4,13:5,14:6,15:7};
-let stimSequence=0,stimAckAt=0,stimLastAck=0,stimDefinition=null;
+let stimSequence=0,stimAckAt=0,stimLastAck=0,stimDefinition=null,lastReadback='';
 let manifest,worker,memory,base=0,ctx,frameSeq=-1,image,pressed=new Set(),active=new Map(),stick=new Map(),pointer=null,lastMsg=0,lastCount=0,lastProgress=0;
 function read(k){return memory?Atomics.load(new Int32Array(memory.buffer),(base+off[k])>>2):0;}
 function write(k,v){if(memory)Atomics.store(new Int32Array(memory.buffer),(base+off[k])>>2,v);}
@@ -73,7 +74,7 @@ async function boot(){
   const rom=await checkedFile('./homebrew/BrickTunerSuite.3dsx',manifest.guestSha256);if(new TextDecoder().decode(new Uint8Array(rom,0,4))!=='3DSX')throw Error('Invalid guest executable');
   const sw=new URLSearchParams(location.search).has('sw')||!canvas.transferControlToOffscreen;let target=null;if(!sw){try{target=canvas.transferControlToOffscreen();}catch{}}
   if(!target)ctx=canvas.getContext('2d',{willReadFrequently:true});
-  worker=new Worker('./native-worker.js?v=7',{type:'module'});
+  worker=new Worker('./native-worker.js?v=8',{type:'module'});
   worker.onerror=e=>fail('Emulator worker failed: '+e.message);
   worker.onmessage=({data})=>{if(data.type==='error')fail(data.message);else if(data.type==='log'){log.textContent=(log.textContent+data.line+'\n').slice(-24000);}else if(data.type==='stim-ack'){showStimAck(data.ack);}else if(data.type==='ready'){if(data.size!==360){fail('Incompatible emulator shared-memory ABI');return;}memory=data.memory;base=data.base;lastProgress=performance.now();$('stim-status').textContent=manifest.stimProtocol===2?'Waiting for native ECU telemetry acknowledgement…':'This published executable does not support live engine controls.';sendStim();requestAnimationFrame(frame);}};
   worker.postMessage({type:'boot',rom,ini:p.raw,bytes,pages,canvas:target,scale:target?Number($('render-scale').value):1,stim:stimPacket(),bindings:stimBindings(),seq:++stimSequence},target?[rom,target]:[rom]);$('restart').disabled=false;lower.focus();
@@ -82,7 +83,7 @@ async function boot(){
 const stimDefs=[
  ['rpm','RPM',0,9000,50,850,'rpm'],['map','MAP',15,300,1,35,'kPa'],['tps','Throttle',0,100,1,3,'%'],['afr','AFR',9,20,.1,14.7,''],['lambda','Lambda',.65,1.4,.01,1,''],['clt','Coolant',-20,130,1,87,'°C'],['iat','Intake air',-20,100,1,29,'°C'],['battery','Battery',9,16,.1,13.8,'V'],['load','Engine load',0,200,1,30,'%']
 ];
-const stimInputs=stimDefs.map(([id,label,min,max,step,initial,unit])=>{const box=document.createElement('div');box.className='stim-channel';const l=document.createElement('label');l.htmlFor='stim-'+id;l.append(document.createTextNode(label));const output=document.createElement('output');output.htmlFor=l.htmlFor;l.append(output);const input=document.createElement('input');input.type='range';input.id=l.htmlFor;input.min=min;input.max=max;input.step=step;input.value=initial;const display=()=>output.textContent=Number(input.value).toFixed(step<1?(step===.01?2:1):0)+(unit?' '+unit:'');input.addEventListener('input',()=>{display();$('stim-auto').checked=false;sendStim();});box.append(l,input);$('stim-grid').append(box);display();return {input,display};});
+const stimInputs=stimDefs.map(([id,label,min,max,step,initial,unit])=>{const box=document.createElement('div');box.className='stim-channel';const l=document.createElement('label');l.htmlFor='stim-'+id;l.append(document.createTextNode(label));const output=document.createElement('output');output.htmlFor=l.htmlFor;l.append(output);const input=document.createElement('input');input.type='range';input.id=l.htmlFor;input.min=min;input.max=max;input.step=step;input.value=initial;const display=()=>output.textContent=Number(input.value).toFixed(step<1?(step===.01?2:1):0)+(unit?' '+unit:'');input.addEventListener('input',()=>{display();stopDrive();sendStim();});box.append(l,input);$('stim-grid').append(box);display();return {input,display};});
 function stimPacket(){return [$('stim-enable').checked?1:0,...stimInputs.map(x=>Number(x.input.value))];}
 let stimSent=0;
 const aliases=[['rpm','engineSpeed','RPMValue','engineRpm'],['map','mapValue','manifoldPressure','mapFast','mapSlow','manifoldAbsolutePressure'],['tps','TPSValue','tps1','throttlePosition','throttlePos','pedalPosition'],['afr','AFRValue','afr1','afr2','airFuelRatio'],['lambda','lambda1','lambda2'],['clt','coolant','coolantTemperature','cltValue'],['iat','intake','mat','intakeAirTemperature','iatValue'],['batteryVoltage','VBatt','battery','batt'],['fuelLoad','ignitionLoad','ignLoad','engineLoad','load','veLoad','fuelingLoad']];
@@ -102,13 +103,24 @@ function showStimAck(text){
  const seq=Number(head[1]);if(!Number.isSafeInteger(seq)||seq<stimLastAck)return;stimLastAck=seq;stimAckAt=performance.now();
  const readback=lines.map(line=>{const [i,name,value]=line.split(' ');return {signal:Number(i),name,value:Number(value)};}).filter(x=>x.signal>=1&&x.signal<=9&&Number.isFinite(x.value));
  $('stim-status').textContent=head[2]==='1'?'Native ECU received '+readback.length+' signal groups · frame '+head[3]:'Manual stimulation disabled · frame '+head[3];
- $('stim-status').dataset.ack=String(seq);$('stim-status').dataset.frame=head[3];$('stim-readback').replaceChildren(...readback.map(x=>{const p=document.createElement('div');p.dataset.channel=x.name;p.dataset.value=String(x.value);p.textContent=x.name+': '+x.value.toFixed(2);return p;}));
+ $('stim-status').dataset.ack=String(seq);$('stim-status').dataset.frame=head[3];const snapshot=JSON.stringify(readback);if(snapshot===lastReadback)return;lastReadback=snapshot;$('stim-readback').replaceChildren(...readback.map(x=>{const p=document.createElement('div');p.dataset.channel=x.name;p.dataset.value=String(x.value);p.textContent=x.name+': '+x.value.toFixed(2);return p;}));
 }
 setInterval(()=>{if(worker&&memory&&manifest?.stimProtocol===2&&stimSent&&performance.now()-(stimAckAt||stimSent)>3500)$('stim-status').textContent='Native telemetry acknowledgement stalled; input is not confirmed.';},1000);
+let driving=false,driveStarted=0,driveElapsed=0,lastDriveTick=0;
 function setStim(v){v.forEach((x,i)=>{stimInputs[i].input.value=x;stimInputs[i].display();});sendStim();}
-$('stim-enable').onchange=sendStim;
-for(const [id,v] of Object.entries({idle:[850,35,3,14.7,1,87,29,13.8,30],cruise:[2800,65,25,14.7,1,87,31,13.8,55],pull:[6500,180,100,12,.82,92,45,13.6,125],stop:[0,100,0,14.7,1,87,29,12.5,0]}))$('stim-'+id).onclick=()=>{$('stim-auto').checked=false;$('stim-enable').checked=true;setStim(v);};
-$('stim-auto').onchange=()=>{$('stim-enable').checked=true;sendStim();};
-setInterval(()=>{if(!$('stim-auto').checked)return;const q=(Math.sin(performance.now()/1800)+1)/2;setStim([850+q*5750,35+q*145,3+q*97,14.7-q*2.7,1-q*.18,87+q*5,29+q*16,13.8-q*.2,30+q*95]);},100);
+function stopDrive(){driving=false;$('stim-play').textContent='Play drive';$('stim-play').setAttribute('aria-pressed','false');$('stim-clock').textContent='Manual / paused';}
+function driveTick(now){
+ if(driving&&now-lastDriveTick>=1000/30){
+  lastDriveTick=now;driveElapsed=(now-driveStarted)/1000;
+  setStim(drivingSample($('stim-profile').value,driveElapsed));
+  $('stim-clock').textContent='Synthetic drive · '+driveElapsed.toFixed(1)+' s';
+ }
+ requestAnimationFrame(driveTick);
+}
+requestAnimationFrame(driveTick);
+$('stim-profile').onchange=()=>{stopDrive();driveElapsed=0;if($('stim-profile').value!=='manual')setStim(drivingSample($('stim-profile').value,0));};
+$('stim-play').onclick=()=>{if(driving){stopDrive();return;}if($('stim-profile').value==='manual')$('stim-profile').value='street';$('stim-enable').checked=true;driveStarted=performance.now()-driveElapsed*1000;lastDriveTick=0;driving=true;$('stim-play').textContent='Pause drive';$('stim-play').setAttribute('aria-pressed','true');setStim(drivingSample($('stim-profile').value,driveElapsed));};
+$('stim-enable').onchange=()=>{if(!$('stim-enable').checked)stopDrive();sendStim();};
+for(const [id,v] of Object.entries({idle:[850,35,3,14.7,1,87,29,13.8,30],cruise:[2800,65,25,14.7,1,87,31,13.8,55],pull:[6500,180,100,12,.82,92,45,13.6,125],stop:[0,100,0,14.7,1,87,29,12.5,0]}))$('stim-'+id).onclick=()=>{stopDrive();driveElapsed=0;$('stim-profile').value='manual';$('stim-enable').checked=true;setStim(v);};
 $('restart').onclick=()=>location.reload();start.onclick=boot;
 (async()=>{try{const r=await fetch('./manifest.json',{cache:'no-store'});if(!r.ok)throw Error('Build has not been published');manifest=await r.json();if(!manifest.ready||manifest.offlineOnly!==true||manifest.emulatorCommit!=='4e7b35f99338ca0f5be579e2819ca40c32b8d70b')throw Error('Verified build unavailable');start.disabled=false;status.textContent='Ready — '+manifest.sourceCommit.slice(0,8)+' native build.';if(manifest.stimProtocol!==2){$('stim-status').textContent='Live simulator unavailable in this executable revision.';for(const el of document.querySelectorAll('.engine-stim input,.engine-stim button,.engine-stim select'))el.disabled=true;}}catch(e){status.textContent=e.message;}})();
