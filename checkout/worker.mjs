@@ -3,7 +3,7 @@ import {gmailConfigured,gmailHealth,notifyShipping,notifyPacking,notifyConfirmat
 export {ShippingNotification} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs,deskCss,liveDeskHtml,liveDeskJs} from "./order-desk-assets.mjs";
-const LIVE_BUILD = "owner-refund-v1";
+const LIVE_BUILD = "owner-refund-diagnostics-v2";
 const JSON_HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex"};
 const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
 // Separate test and live credentials, APIs, webhooks and dashboards. Live creation fails closed.
@@ -250,7 +250,7 @@ async function adminOrders(request,env,stripeFetch){
  if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||""))return json({error:"JSON required"},415);
  let input;try{input=await readSmallJson(request);}catch{return json({error:"Invalid request"},400);}
  if(input?.action==="gmail_status")return json({test:!live,configured:gmailConfigured(env)&&!!env.SHIPPING_NOTIFICATIONS,storage:!!env.SHIPPING_NOTIFICATIONS,health:await gmailHealth(env)});
- if(live&&input?.action==="preflight")return json({test:false,refundReady:env.LIVE_REFUNDS_ENABLED==="true"&&!!refundKey(env),checks:launchChecks(env),available:available(env),shippingDraft:approvedRates(env),build:LIVE_BUILD,deployment:env.CF_VERSION_METADATA?.id??null});
+ if(live&&input?.action==="preflight")return json({test:false,refundKeyConfigured:!!refundKey(env),refundEnabled:env.LIVE_REFUNDS_ENABLED==="true",refundReady:env.LIVE_REFUNDS_ENABLED==="true"&&!!refundKey(env),checks:launchChecks(env),available:available(env),shippingDraft:approvedRates(env),build:LIVE_BUILD,deployment:env.CF_VERSION_METADATA?.id??null});
  if(live&&input?.action==="canadapost_check")return json({test:false,canadaPost:await canadaPostHealth(env)});
  if(live&&input?.action==="canadapost_rate_preview")return json({test:false,preview:await storeShippingQuote(input,env)});
  if(live&&input?.action==="connection_check"){
