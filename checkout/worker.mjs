@@ -3,7 +3,7 @@ import {gmailConfigured,gmailHealth,notifyShipping,notifyPacking,notifyConfirmat
 export {ShippingNotification} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs,deskCss,liveDeskHtml,liveDeskJs} from "./order-desk-assets.mjs";
-const LIVE_BUILD = "sandbox-refund-retry-v1";
+const LIVE_BUILD = "refund-reconciliation-v1";
 const JSON_HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex"};
 const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
 // Separate test and live credentials, APIs, webhooks and dashboards. Live creation fails closed.
@@ -207,7 +207,7 @@ async function paymentReview(session,stripeFetch,key,forRefund=false){
  const charge=intent.latest_charge;
  if(intent.id!==paymentId||intent.livemode!==providerLive||intent.status!=="succeeded"||intent.currency!=="cad"||intent.amount_received!==session.amount_total||!charge||typeof charge!=="object"||charge.livemode!==providerLive||charge.payment_intent!==paymentId||charge.currency!=="cad"||charge.amount!==session.amount_total||charge.paid!==true||charge.captured!==true||!Number.isSafeInteger(charge.amount_refunded)||charge.amount_refunded<0||typeof charge.disputed!=="boolean"||typeof charge.refunded!=="boolean")return {state:"review_required",reason:"Payment or charge could not be verified"};
  if(charge.disputed)return {state:"disputed",reason:"Payment dispute flagged by Stripe"};
- if(charge.refunded||charge.amount_refunded>0)return {state:"refunded",reason:"Full or partial refund detected",amountRefunded:charge.amount_refunded};
+ if(charge.refunded||charge.amount_refunded>0)return {state:"refunded",reason:"Full or partial refund detected",amountRefunded:charge.amount_refunded,paymentId,fullyRefunded:charge.refunded===true&&charge.amount_refunded===session.amount_total};
  return {state:"clear",reason:"Paid and captured; no refund or dispute indicated by Stripe",paymentId};
 }
 
@@ -236,25 +236,36 @@ async function cancelOrder(input,env,stripeFetch,key){
   if(!order||session.id!==input.id||order.reference!==input.reference)return json({error:"Order not verified."},404);
   if(order.state!=="paid"||!["ready_to_pack","packed"].includes(order.fulfillment)||order.tracking||order.carrier)return json({error:"Order not eligible for automatic pre-dispatch refund; review manually."},409);
   const review=await paymentReview(session,stripeFetch,key,true);
-  if(review.state!=="clear")return json({error:"Refund blocked: "+review.reason},409);
-  hold=true;
-  const response=await stripeFetch("https://api.stripe.com/v1/refunds",{method:"POST",redirect:"manual",headers:{...stripeHeaders(rk),"content-type":"application/x-www-form-urlencoded","idempotency-key":"brick-cancel-"+input.id},body:new URLSearchParams({payment_intent:review.paymentId,amount:String(order.total),reason:"requested_by_customer","metadata[brick_order_reference]":order.reference}),signal:AbortSignal.timeout(15000)});
+  let refund,reconciled=false;
+  if(review.state==="refunded"&&review.fullyRefunded){
+   hold=true;
+   // Reconcile only a single, successful full refund explicitly linked to this order.
+   const list=await stripeRead(stripeFetch,rk,"refunds?payment_intent="+encodeURIComponent(review.paymentId)+"&limit=100");
+   if(list.has_more!==false||!Array.isArray(list.data)||list.data.length!==1)return json({error:"Refund history requires manual review; order locked."},409);
+   refund=list.data[0];
+   if(refund?.status!=="succeeded"||refund.metadata?.brick_order_reference!==order.reference)return json({error:"Existing refund cannot be automatically linked to this order; order locked."},409);
+   reconciled=true;
+  }else{
+   if(review.state!=="clear")return json({error:"Refund blocked: "+review.reason},409);
+   hold=true;
+   const response=await stripeFetch("https://api.stripe.com/v1/refunds",{method:"POST",redirect:"manual",headers:{...stripeHeaders(rk),"content-type":"application/x-www-form-urlencoded","idempotency-key":"brick-cancel-"+input.id},body:new URLSearchParams({payment_intent:review.paymentId,amount:String(order.total),reason:"requested_by_customer","metadata[brick_order_reference]":order.reference}),signal:AbortSignal.timeout(15000)});
   if(!response.ok){
    let detail;try{detail=(await response.json())?.error;}catch{}
    const safe=v=>typeof v==="string"&&/^[a-zA-Z0-9_.\[\]-]{1,100}$/.test(v)?v:null;
    const requestId=safe(response.headers.get("request-id"));
    const code=safe(detail?.code)||safe(detail?.type),param=safe(detail?.param);
    const info=["Stripe HTTP "+response.status,code,param?"parameter "+param:null,requestId?"request "+requestId:null].filter(Boolean).join(" | ");
-   return json({error:"Refund rejected or unconfirmed ("+info+"). Order locked."+(response.status===403?" Check the restricted key's refund write permission.":"")+(sandbox?" After correcting the issue, retry this sandbox order; payment is reverified and the same idempotency key reused.":" Review Stripe before reconciliation."),stripeStatus:response.status},502);
+   return json({error:"Refund rejected or unconfirmed ("+info+"). Order locked."+(code==="approval_required"?" Stripe approval is pending; do not submit another refund while it is unresolved.":response.status===403?" Check the restricted key's refund write permission.":"")+(sandbox?" After correcting the issue, retry this sandbox order; payment is reverified and the same idempotency key reused.":" Review Stripe before reconciliation."),stripeStatus:response.status},502);
   }
-  const refund=await response.json();
+   refund=await response.json();
+  }
   if(!/^re_[A-Za-z0-9]+$/.test(refund?.id||"")||refund.amount!==order.total||refund.currency!=="cad"||refund.payment_intent!==review.paymentId||!["pending","succeeded"].includes(refund.status))return json({error:"Refund outcome requires manual review; order locked."},502);
   const updated=await stripeFetch("https://api.stripe.com/v1/checkout/sessions/"+encodeURIComponent(input.id),{method:"POST",redirect:"manual",headers:{...stripeHeaders(key),"content-type":"application/x-www-form-urlencoded","idempotency-key":"brick-cancel-record-"+input.id},body:new URLSearchParams({"metadata[brick_fulfillment]":"cancelled","metadata[brick_refund_id]":refund.id,"metadata[brick_refund_status]":refund.status}),signal:AbortSignal.timeout(15000)});
   if(!updated.ok)return json({error:"Refund submitted but order record update failed. Order locked; reconcile in Stripe."},502);
   const result=adminOrder(await updated.json(),env.ORDER_ACCESS_EMAIL);if(!result||result.id!==input.id||result.fulfillment!=="cancelled")return json({error:"Refund submitted; order record requires reconciliation."},502);
   hold=false; // Persisted cancellation prevents any future dispatch or refund.
   const [owner,customer]=await Promise.all([notifyRefundOwner(result,env),notifyRefundCustomer(result,env)]);
-  return json({test:!providerLive,order:result,refundStatus:refund.status,notifications:{owner,customer}});
+  return json({test:!providerLive,order:result,refundStatus:refund.status,reconciled,notifications:{owner,customer}});
  }catch{return json({error:hold?"Refund outcome uncertain; order locked. Review Stripe.":"Unable to verify order; no refund submitted."},502);}
  finally{await mutation(env,input.id,"finish",token,hold);}
 }
