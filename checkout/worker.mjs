@@ -4,7 +4,7 @@ export {ShippingNotification} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs,deskCss,liveDeskHtml,liveDeskJs} from "./order-desk-assets.mjs";
 import {customerOrderPage,customerOrderScript} from "./customer-order.mjs";
-const LIVE_BUILD = "shopping-cart-v2";
+const LIVE_BUILD = "shopping-cart-v3";
 const JSON_HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex"};
 const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
 // Separate test and live credentials, APIs, webhooks and dashboards. Live creation fails closed.
@@ -108,6 +108,7 @@ function options(env) {
   return {test:!providerLive,...(live?{available:available(env)}:{}),products:Object.entries(PRODUCTS).filter(()=>!live||allowedCountries(env).size>0).map(([id,p])=>({id,name:p.name,amount:p.amount})),
     regions:live?[...allowedCountries(env)].sort().map(country=>({label:country,codes:[country],shipping:country==="CA"?domesticRates:{},liveQuote:country!=="CA"})):REGIONS.map((r,index)=>({label:r.label,codes:r.codes,shipping:Object.fromEntries(Object.entries(PRODUCTS).map(([id,p])=>[id,p.shipping[index]]))}))};
 }
+const sandboxOptions=env=>({...options(env),build:LIVE_BUILD,missing:Object.entries(launchChecks(env)).filter(([,ok])=>!ok).map(([name])=>({restrictedKey:"STRIPE_SANDBOX_KEY (restricted rk_test_ key)",webhook:"STRIPE_SANDBOX_WEBHOOK_SECRET (whsec_ signing secret)",rateLimitReady:"Cloudflare rate-limit bindings"}[name]||name))});
 function checkoutParams(product,country,origin,env={},verified=null) {
   const q=live&&country!=="CA"&&verified&&Object.hasOwn(PRODUCTS,product)?{name:PRODUCTS[product].name,amount:PRODUCTS[product].amount,shipping:verified.shipping,region:country}:quote(product,country,env);
   if(!q||!ORIGINS.has(origin)||(live&&(!available(env)||!allowedCountries(env).has(country)))) return null;
@@ -477,7 +478,7 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
     return adminOrders(request,env,stripeFetch);
    }
    if(p===prefix+"/confirmation")return confirmation(request,env,stripeFetch);
-   if(p===prefix+"/options"&&request.method==="GET")return json({...options(env),build:LIVE_BUILD,missing:Object.entries(launchChecks(env)).filter(([,ok])=>!ok).map(([name])=>({restrictedKey:"STRIPE_SANDBOX_KEY (restricted rk_test_ key)",webhook:"STRIPE_SANDBOX_WEBHOOK_SECRET (whsec_ signing secret)",rateLimitReady:"Cloudflare rate-limit bindings"}[name]||name))});
+   if(p===prefix+"/options"&&request.method==="GET")return json(sandboxOptions(env));
    if(p===prefix+"/session"||p===prefix+"/quote"){ /* use shared checkout creation below */ }
    else if(request.method==="GET"&&["/sandbox","/sandbox-cart","/cart-sandbox.js",page,"/checkout-sandbox.js","/order-desk-sandbox","/order-desk-sandbox.js"].includes(p)){
     const isDesk=p.startsWith("/order-desk-sandbox"),isJs=p.endsWith(".js"),isCart=["/sandbox","/sandbox-cart","/cart-sandbox.js"].includes(p);
@@ -490,7 +491,7 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
      const asset=await env.ASSETS.fetch(new Request(ORDER_ORIGIN+(isCart?(isJs?"/cart.js":"/cart.html"):(isJs?"/checkout-live.js":"/checkout-live.html"))));
      if(!asset.ok)return json({error:"Sandbox asset unavailable"},502);
      body=(await asset.text()).replaceAll("/api/checkout-live/","/api/checkout-sandbox/").replaceAll("/checkout-live.js","/checkout-sandbox.js").replaceAll("/cart.js","/cart-sandbox.js").replaceAll("/checkout-live.html","/checkout-sandbox.html").replaceAll("/cart.html","/sandbox-cart").replaceAll("brick-cart-live-v1","brick-cart-sandbox-v1").replaceAll("order.test!==false","order.test!==true").replaceAll("data.test!==false","data.test!==true").replaceAll("d.test!==false","d.test!==true").replaceAll("reply.test!==false","reply.test!==true").replaceAll("q.test!==false","q.test!==true").replace('status.textContent="Online orders are not open yet.";','status.textContent="Sandbox not ready: "+(data.missing?.join("; ")||"check sandbox configuration");');
-     if(!isJs)body=body.replace("<h1>Checkout</h1>","<h1>Sandbox checkout</h1>").replace("Order Brick ECU","SANDBOX — TEST ONLY").replace("Shopping cart","Sandbox shopping cart").replace("Brick ECU · Store","TEST ONLY — No real money").replace("Brick ECU · Preorder","TEST ONLY — No real money").replace("Brick ECU · Order","TEST ONLY — Sandbox order").replace("</main>",'<p><a href="/order-desk-sandbox">Sandbox order dashboard</a></p></main>');
+     if(!isJs)body=body.replace("<body class=\"brick-hub\">",'<body class="brick-hub" data-checkout-options="'+encodeURIComponent(JSON.stringify(sandboxOptions(env)))+'">').replace('href="https://brickecu.com/">Continue shopping</a>','href="/sandbox-cart#cart-catalog">Add more test products</a>').replace('href="https://brickecu.com/index.html">Back to store</a>','href="/sandbox-cart">Back to sandbox cart</a>').replace("<h1>Checkout</h1>","<h1>Sandbox checkout</h1>").replace("Order Brick ECU","SANDBOX — TEST ONLY").replace("Shopping cart","Sandbox shopping cart").replace("Brick ECU · Store","TEST ONLY — No real money").replace("Brick ECU · Preorder","TEST ONLY — No real money").replace("Brick ECU · Order","TEST ONLY — Sandbox order").replace("</main>",'<p><a href="/order-desk-sandbox">Sandbox order dashboard</a></p></main>');
     }
     return new Response(body,{headers:{"content-type":isJs?"text/javascript; charset=utf-8":"text/html; charset=utf-8","cache-control":"private, no-store","x-robots-tag":"noindex, nofollow","referrer-policy":"no-referrer","content-security-policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"}});
    }else return json({error:"Not found"},404);

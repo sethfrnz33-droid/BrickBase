@@ -53,7 +53,7 @@
  }
 
  try {
-  const response=await fetch("/api/checkout-live/options",{cache:"no-store"});if(!response.ok)throw Error();data=await response.json();if(data.test!==false)throw Error();if(!data.available){status.textContent="Online orders are not open yet.";return;}
+  const embedded=document.body?.dataset?.checkoutOptions;if(embedded){data=JSON.parse(decodeURIComponent(embedded));}else{const response=await fetch("/api/checkout-live/options",{cache:"no-store"});if(!response.ok)throw Error("HTTP "+response.status);data=await response.json();}if(data.test!==false)throw Error("Unexpected payment environment.");
   const saved=loadCart(),requested=new URL(location.href).searchParams.get("product");
   for(const p of data.products){const n=saved[p.id];if(Number.isSafeInteger(n)&&n>0&&n<=10)items[p.id]=n;}
   if(!Object.keys(items).length&&data.products.some(p=>p.id===requested))items[requested]=1;
@@ -61,8 +61,9 @@
   summary.replaceChildren();for(const p of itemRows()){const row=document.createElement("div");row.className="cart-summary-row";const name=document.createElement("span"),price=document.createElement("strong");name.textContent=p.quantity+" × "+p.name;price.textContent=money.format(p.amount*p.quantity/100);row.append(name,price);summary.append(row);}
   if(!Object.keys(items).length)summary.textContent="Your cart is empty.";
   for(const r of data.regions){if(!r.codes.length)continue;const group=document.createElement("optgroup");group.label=r.codes.length===1?names.of(r.codes[0]):r.label;for(const code of r.codes.slice().sort((a,b)=>names.of(a).localeCompare(names.of(b))))group.append(new Option(names.of(code),code));country.append(group);}
+  if(!data.available){total.textContent="Subtotal "+money.format(subtotal()/100)+" (shipping calculated when checkout opens)";status.textContent=data.missing?.length?"Checkout not ready: "+data.missing.join("; "):"Online orders are not open yet.";country.disabled=submit.disabled=true;return;}
   country.disabled=false;update();
- }catch{status.textContent="Checkout is temporarily unavailable.";return;}
+ }catch(e){status.textContent="Checkout is temporarily unavailable: "+e.message;return;}
  country.addEventListener("change",update);postal.addEventListener("input",update);quoteButton.addEventListener("click",getQuote);
  form.addEventListener("submit",async e=>{e.preventDefault();if(busy||submit.disabled||country.value!=="CA"&&!quote)return;busy=true;submit.disabled=true;country.disabled=postal.disabled=quoteButton.disabled=true;status.textContent="Opening secure Stripe checkout…";requestId=requestId||crypto.randomUUID();
  try {const response=await fetch("/api/checkout-live/session",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({items,country:country.value,requestId,...(country.value==="CA"?{}:{postal:country.value==="US"?postal.value.trim():"",service:quote.service,shipping:quote.shipping})})});const reply=await response.json();if(!response.ok||reply.test!==false){if(reply.code==="quote_changed"){quote=null;requestId=null;}throw Error(reply.error||"Checkout unavailable");}const url=new URL(reply.url);if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com"||url.port||url.username||url.password)throw Error("Unexpected checkout destination");try{sessionStorage.setItem(cartKey+"-submitted",JSON.stringify(items));}catch{}location.assign(url.href);}

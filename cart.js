@@ -17,13 +17,13 @@
   }
   const add=node("button","Add "+p.name+" · "+fmt(p.amount));add.className="action cart-add";add.type="button";add.disabled=count()>=10;add.addEventListener("click",()=>{if(count()>=10)return;items[p.id]=(items[p.id]||0)+1;save();render();});catalog.append(add,node("div"));
   }
-  total.textContent="Subtotal: "+fmt(sum);checkout.hidden=!ready||!count();$("cart-catalog").hidden=false;status.textContent=(count()?count()+" item(s) in your cart.":"Your cart is empty. Add a product below.")+(ready?"":" "+availability)+(storageError?" Cart storage unavailable; checkout requires working browser storage.":"");
+  total.textContent="Subtotal: "+fmt(sum);checkout.hidden=!count();$("cart-catalog").hidden=false;status.textContent=(count()?count()+" item(s) in your cart.":"Your cart is empty. Add a product below.")+(ready?"":" "+availability)+(storageError?" Cart storage unavailable; checkout requires working browser storage.":"");
  }
  let stored={};try{stored=JSON.parse(localStorage.getItem(key)||"{}");}catch{storageError=true;}for(const p of products){const q=stored?.[p.id];if(Number.isSafeInteger(q)&&q>0&&q<=10)items[p.id]=q;}if(count()>10)items={};
  const current=new URL(location.href),addId=current.searchParams.get("add");
  if(addId&&products.some(p=>p.id===addId)&&count()<10){items[addId]=(items[addId]||0)+1;save();}
  if(current.searchParams.has("add")){current.searchParams.delete("add");history.replaceState(null,"",current.pathname+current.search+current.hash);}
  render();
- try{const response=await fetch("/api/checkout-live/options",{cache:"no-store"});if(!response.ok)throw Error("HTTP "+response.status);const d=await response.json();if(d.test!==false||!Array.isArray(d.products))throw Error("Unexpected checkout response");if(d.products.length)products=d.products;ready=d.available===true;availability=d.missing?.length?"Checkout not ready: "+d.missing.join("; "):"Checkout is not open yet.";render();}catch(err){availability="Checkout availability could not be verified ("+err.message+"). Your cart can still be edited.";render();}
- checkout.addEventListener("click",e=>{if(!ready||!count()||!save())e.preventDefault();});
+ try{const embedded=document.body?.dataset?.checkoutOptions;let d;if(embedded){d=JSON.parse(decodeURIComponent(embedded));}else{const response=await fetch("/api/checkout-live/options",{cache:"no-store"});if(!response.ok)throw Error("HTTP "+response.status);d=await response.json();}if(d.test!==false||!Array.isArray(d.products))throw Error("Unexpected checkout response");if(d.products.length)products=d.products;ready=d.available===true;availability=d.missing?.length?"Checkout not ready: "+d.missing.join("; "):"Checkout is not open yet.";render();}catch(err){availability="Checkout availability could not be verified ("+err.message+"). Your cart can still be edited.";render();}
+ checkout.addEventListener("click",e=>{if(!count()||!save())e.preventDefault();});
 })();
