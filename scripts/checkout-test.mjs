@@ -233,3 +233,30 @@ test("public quote and session routes enforce runtime rate limiters before provi
  }
  assert.equal(checks,2);assert.equal(providers,0);
 });
+
+test("owner cancellation is gated, refunds full amount once and blocks fulfillment",async()=>{
+ const {accessEnv,accessHeader,accessFetch}=await accessFixture();
+ const id="cs_live_1234567890123456",pi="pi_mock123",reference="BE-"+id.slice(-12).toUpperCase();
+ let session={id,livemode:true,mode:"payment",currency:"cad",metadata:{environment:"live",product:"brickos",shipping_country:"CA",brick_checkout_version:"1",brick_subtotal:"12000",brick_shipping:"2000",brick_tax_mode:"no_collection_confirmed"},amount_subtotal:12000,amount_total:14000,total_details:{amount_shipping:2000,amount_tax:0,amount_discount:0},automatic_tax:{enabled:false},status:"complete",payment_status:"paid",payment_intent:pi,customer_details:{email:"customer@example.com"},shipping_details:{address:{country:"CA",line1:"Test"}},consent:{terms_of_service:"accepted"}};
+ let refunds=0;
+ const map=new Map(),storage={transaction:async fn=>fn({get:async k=>map.get(k),put:async(k,v)=>map.set(k,v),delete:async k=>map.delete(k)})};
+ const obj=new ShippingNotification({storage},{});
+ const cfg={...accessEnv,STRIPE_LIVE_KEY:"rk_live_mock",STRIPE_REFUND_KEY:"rk_live_refundmock",LIVE_REFUNDS_ENABLED:"true",SHIPPING_NOTIFICATIONS:{idFromName:()=>id,get:()=>({fetch:(url,init)=>obj.fetch(new Request(url,init))})}};
+ const stripe=async(url,init)=>{
+  if(url.endsWith("/v1/refunds")){refunds++;assert.equal(init.body.get("amount"),"14000");assert.equal(init.body.get("payment_intent"),pi);assert.equal(init.headers["idempotency-key"],"brick-cancel-"+id);return Response.json({id:"re_mock",amount:14000,currency:"cad",payment_intent:pi,status:"pending"});}
+  if(url.includes("payment_intents/"))return Response.json({id:pi,livemode:true,status:"succeeded",currency:"cad",amount_received:14000,latest_charge:{livemode:true,payment_intent:pi,currency:"cad",amount:14000,paid:true,captured:true,refunded:false,amount_refunded:0,disputed:false}});
+  if(init.method==="POST"){session={...session,metadata:{...session.metadata,brick_fulfillment:init.body.get("metadata[brick_fulfillment]"),brick_refund_status:init.body.get("metadata[brick_refund_status]")}};}
+  return Response.json(session);
+ };
+ const req=body=>new Request(ORDER_ORIGIN+"/api/checkout-live/admin",{method:"POST",headers:{origin:ORDER_ORIGIN,"content-type":"application/json","cf-access-jwt-assertion":accessHeader},body:JSON.stringify(body)});
+ const cancel={action:"cancel_order",id,reference,confirm:true};
+ assert.equal((await productionRequest(req(cancel),{...cfg,LIVE_REFUNDS_ENABLED:"false"},stripe,accessFetch)).status,503);
+ assert.equal((await productionRequest(req({...cancel,confirm:false}),cfg,stripe,accessFetch)).status,400);
+ session.metadata.brick_fulfillment="shipped";
+ assert.equal((await productionRequest(req(cancel),cfg,stripe,accessFetch)).status,409);
+ session.metadata.brick_fulfillment="packed";
+ const result=await productionRequest(req(cancel),cfg,stripe,accessFetch);assert.equal(result.status,200);const data=await result.json();assert.equal(data.order.fulfillment,"cancelled");assert.equal(data.refundStatus,"pending");
+ assert.equal((await productionRequest(req(cancel),cfg,stripe,accessFetch)).status,409);
+ assert.equal((await productionRequest(req({action:"update",id,fulfillment:"shipped",carrier:"Canada Post",tracking:"TEST"}),cfg,stripe,accessFetch)).status,409);
+ assert.equal(refunds,1);
+});
