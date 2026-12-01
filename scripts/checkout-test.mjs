@@ -434,3 +434,14 @@ test("mixed cart validates quantities, server prices and separate parcel shippin
  const res=await productionRequest(req("confirmation",{sessionId:id}),cfg,stripe,accessFetch);assert.equal(res.status,200);const order=await res.json();assert.equal(order.quantity,3);assert.equal(order.items[0].quantity,2);assert.equal(order.items[1].id,"bigbrick");assert.equal(order.total,117200);
  session.metadata.brick_shipping="1";assert.equal((await productionRequest(req("confirmation",{sessionId:id}),cfg,stripe,accessFetch)).status,404);assert.equal(writes,1);
 });
+
+test("sandbox cart routes use isolated storage and test markers and link to sandbox checkout",async()=>{
+ const {accessEnv,accessHeader,accessFetch}=await accessFixture();
+ const fs=await import("node:fs/promises");
+ const cfg={...accessEnv,SANDBOX_ENABLED:"true",ASSETS:{fetch:async request=>new Response(await fs.readFile("."+new URL(request.url).pathname,"utf8"))}};
+ const req=path=>new Request(ORDER_ORIGIN+path,{headers:{"cf-access-jwt-assertion":accessHeader}});
+ const page=await productionRequest(req("/sandbox"),cfg,undefined,accessFetch);assert.equal(page.status,200);const html=await page.text();assert.match(html,/Sandbox shopping cart/);assert.match(html,/href="\/checkout-sandbox.html"/);assert.match(html,/src="\/cart-sandbox.js"/);
+ const js=await(await productionRequest(req("/cart-sandbox.js"),cfg,undefined,accessFetch)).text();assert.match(js,/d.test!==true/);assert.match(js,/brick-cart-sandbox-v1/);assert.match(js,/\/api\/checkout-sandbox\/options/);assert.doesNotThrow(()=>new Function(js));
+ const checkout=await(await productionRequest(req("/checkout-sandbox.html"),cfg,undefined,accessFetch)).text();assert.match(checkout,/href="\/sandbox-cart"/);assert.match(checkout,/Sandbox checkout/);assert.doesNotMatch(checkout,/id="checkout-product"/);
+ const script=await(await productionRequest(req("/checkout-sandbox.js"),cfg,undefined,accessFetch)).text();assert.match(script,/brick-cart-sandbox-v1/);assert.doesNotThrow(()=>new Function(script));
+});
