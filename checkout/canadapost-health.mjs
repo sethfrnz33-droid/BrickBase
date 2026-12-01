@@ -17,6 +17,20 @@ async function authorize(p,fetcher){
  }catch{return {state:"oauth_transport_error"};}
 }
 const publicAuth=({token,...safe})=>safe;
+async function gatewayDiagnostic(res){
+ const rawId=res.headers.get("x-global-transaction-id")||"";
+ const transactionId=/^[a-fA-F0-9]{16,64}$/.test(rawId)?rawId:null;
+ let reason="not_reported";
+ try{
+  const body=(await res.text()).slice(0,16384);
+  if(/cannot find valid subscription|no valid subscription|subscription not found/i.test(body))reason="subscription_not_found";
+  else if(/invalid token|invalid access token|token expired/i.test(body))reason="token_rejected";
+  else if(/insufficient.scope/i.test(body))reason="insufficient_scope";
+  else if(/platform.id/i.test(body))reason="platform_id_error";
+  else if(body.trim())reason="other_gateway_error";
+ }catch{}
+ return {reason,...(transactionId?{transactionId}:{})};
+}
 async function ratingServices(auth,env,fetcher){
  if(auth.state!=="authorized")return {state:"not_checked"};
  try{
@@ -24,7 +38,7 @@ async function ratingServices(auth,env,fetcher){
   const platform=read(env,"CANADAPOST_PLATFORM_ID");
   if(platform)headers["platform-id"]=platform;
   const res=await fetcher(base+"/rating/v1/services",{method:"GET",redirect:"manual",headers,signal:AbortSignal.timeout(12000)});
-  if(!res.ok)return {state:"service_rejected",http:res.status};
+  if(!res.ok)return {state:"service_rejected",http:res.status,platformHeaderSent:!!platform,...await gatewayDiagnostic(res)};
   let data;try{data=await res.json();}catch{return {state:"service_invalid_response",http:res.status};}
   if(!data||typeof data!=="object")return {state:"service_invalid_response",http:res.status};
   return {state:"services_response_received",http:res.status};
