@@ -9,11 +9,11 @@ const fetchDefault=(url,init)=>globalThis.fetch(url,init);
 async function authorize(p,fetcher){
  if(!complete(p))return {state:exists(p)?"incomplete_credentials":"missing_credentials"};
  try{
-  const res=await fetcher(base+"/cpc-api-native-oauth-provider/oauth2/token",{method:"POST",redirect:"manual",headers:{"accept":"application/json","content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"client_credentials",scope:"merchant",client_id:p.id,client_secret:p.secret}),signal:AbortSignal.timeout(12000)});
+  const res=await fetcher(base+"/cpc-api-native-oauth-provider/oauth2/token",{method:"POST",redirect:"manual",headers:{"accept":"application/json","content-type":"application/x-www-form-urlencoded",authorization:"Basic "+btoa(new URLSearchParams({v:p.id}).toString().slice(2)+":"+new URLSearchParams({v:p.secret}).toString().slice(2))},body:new URLSearchParams({grant_type:"client_credentials",scope:"merchant"}),signal:AbortSignal.timeout(12000)});
   if(!res.ok)return {state:"oauth_rejected",http:res.status};
   let data;try{data=await res.json();}catch{return {state:"oauth_invalid_response",http:res.status};}
   if(typeof data.access_token!=="string"||!data.access_token||String(data.token_type).toLowerCase()!=="bearer")return {state:"oauth_invalid_response",http:res.status};
-  return {state:"authorized",http:res.status,token:data.access_token};
+  return {state:"authorized",http:res.status,method:"basic",merchantScope:typeof data.scope==="string"?data.scope.split(/\s+/).includes("merchant"):null,token:data.access_token};
  }catch{return {state:"oauth_transport_error"};}
 }
 const publicAuth=({token,...safe})=>safe;
@@ -34,7 +34,7 @@ async function gatewayDiagnostic(res){
 async function ratingServices(auth,env,fetcher){
  if(auth.state!=="authorized")return {state:"not_checked"};
  try{
-  const headers={accept:"application/json",authorization:"Bearer "+auth.token};
+  const headers={accept:"application/json","accept-language":"en-CA",authorization:"Bearer "+auth.token};
   const platform=read(env,"CANADAPOST_PLATFORM_ID");
   if(platform)headers["platform-id"]=platform;
   const res=await fetcher(base+"/rating/v1/services",{method:"GET",redirect:"manual",headers,signal:AbortSignal.timeout(12000)});
