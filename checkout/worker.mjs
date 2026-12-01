@@ -1,9 +1,9 @@
-import {canadaPostHealth,canadaPostRatePreview} from "./canadapost-health.mjs";
+import {canadaPostHealth,storeShippingQuote,domesticRates} from "./canadapost-health.mjs";
 import {gmailConfigured,gmailHealth,notifyShipping,notifyPacking,notifyConfirmation,notificationStatus} from "./gmail-notifications.mjs";
 export {ShippingNotification} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs,deskCss,liveDeskHtml,liveDeskJs} from "./order-desk-assets.mjs";
-const LIVE_BUILD = "connection-check-v3";
+const LIVE_BUILD = "flat-live-shipping-v1";
 const JSON_HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex"};
 const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
 // Separate test and live credentials, APIs, webhooks and dashboards. Live creation fails closed.
@@ -11,22 +11,19 @@ function makeCheckout(live){
 const mode=live?"live":"test", prefix="/api/checkout-"+mode, page="/checkout-"+mode+".html";
 const liveKey=env=>typeof env.STRIPE_LIVE_KEY==="string"&&/^(?:rk|sk)_live_[A-Za-z0-9]+$/.test(env.STRIPE_LIVE_KEY.trim())?env.STRIPE_LIVE_KEY.trim():null;
 const webhookSecret=env=>live?env.STRIPE_LIVE_WEBHOOK_SECRET:env.STRIPE_TEST_WEBHOOK_SECRET;
-const approvedRates=env=>{
- try{
-  if(typeof env.LIVE_SHIPPING_RATES_JSON!=="string"||env.LIVE_SHIPPING_RATES_JSON.length>20000)return {};
-  const raw=JSON.parse(env.LIVE_SHIPPING_RATES_JSON);
-  if(!raw||Array.isArray(raw)||typeof raw!=="object")return {};
-  const out=Object.create(null);
-  for(const [country,rates] of Object.entries(raw)){
-   if(!/^[A-Z]{2}$/.test(country)||!rates||typeof rates!=="object"||Array.isArray(rates))continue;
-   const entries=Object.entries(rates);
-   if(!entries.length||!entries.every(([p,n])=>Object.hasOwn(PRODUCTS,p)&&Number.isSafeInteger(n)&&n>0&&n<=1000000))continue;
-   out[country]=Object.fromEntries(entries);
-  }
-  return out;
- }catch{return {};}
-};
-const allowedCountries=env=>{const rates=approvedRates(env);return new Set(typeof env.LIVE_ALLOWED_COUNTRIES==="string"?env.LIVE_ALLOWED_COUNTRIES.split(",").map(x=>x.trim().toUpperCase()).filter(x=>Object.hasOwn(rates,x)):[]);};
+const approvedRates=()=>({CA:{...domesticRates}});
+const allowedCountries=env=>new Set(typeof env.LIVE_ALLOWED_COUNTRIES==="string"?env.LIVE_ALLOWED_COUNTRIES.split(",").map(x=>x.trim().toUpperCase()).filter(x=>/^[A-Z]{2}$/.test(x)):[]);
+const zip5=v=>typeof v==="string"&&/^\d{5}(?:-\d{4})?$/.test(v.trim())?v.trim().slice(0,5):null;
+const serviceNames={"CA.FLAT":"Canada Post flat-rate box","USA.EP":"Expedited Parcel USA","USA.XP":"Xpresspost USA","USA.TP":"Tracked Packet USA","INT.TP":"Tracked Packet International","INT.XP":"Xpresspost International"};
+async function currentQuote(input,env,carrierFetch){
+ if(!input||!Object.hasOwn(PRODUCTS,input.product)||!allowedCountries(env).has(input.country))return null;
+ if(input.country==="US"&&!zip5(input.postal))return null;
+ const d=await storeShippingQuote({product:input.product,country:input.country,postal:input.country==="US"?zip5(input.postal):""},env,carrierFetch);
+ if(d.state!=="prices_received")return null;
+ const q=d.rates.find(x=>x.eligible&&Object.hasOwn(serviceNames,x.serviceCode)&&Number.isSafeInteger(x.cents)&&x.cents>0);
+ return q?{shipping:q.cents,service:q.serviceCode,serviceName:serviceNames[q.serviceCode],postal:input.country==="US"?zip5(input.postal):"",estimatedPackaging:d.estimatedPackaging}:null;
+}
+const shippingMismatch=s=>s.metadata?.shipping_country==="US"&&s.metadata?.brick_shipping_service&&(!zip5(s.metadata.brick_quote_zip)||zip5((s.collected_information?.shipping_details||s.shipping_details)?.address?.postal_code)!==s.metadata.brick_quote_zip);
 function launchChecks(env){return {enabled:env.LIVE_CHECKOUT_ENABLED==="true",restrictedKey:!!liveKey(env),webhook:typeof env.STRIPE_LIVE_WEBHOOK_SECRET==="string"&&env.STRIPE_LIVE_WEBHOOK_SECRET.startsWith("whsec_"),webhookVerified:env.LIVE_WEBHOOK_VERIFIED==="true",taxMode:["stripe_tax","no_collection_confirmed"].includes(env.LIVE_TAX_MODE),termsApproved:env.LIVE_TERMS_APPROVED==="true",countries:allowedCountries(env).size>0,shippingRates:env.LIVE_SHIPPING_RATES_VERIFIED==="true",rateLimitReady:env.LIVE_RATE_LIMIT_READY==="true"};}
 const available=env=>Object.values(launchChecks(env)).every(Boolean);
 const PRODUCTS = Object.freeze({
@@ -43,18 +40,18 @@ const ORIGINS = new Set(["https://brickecu.com","https://www.brickecu.com"]);
 const STRIPE_VERSION = "2026-11-18.endive";
 function quote(product,country,env={}) {
   if(typeof product!=="string"||!Object.hasOwn(PRODUCTS,product)||typeof country!=="string") return null;
-  if(live){const rates=approvedRates(env);if(!allowedCountries(env).has(country)||!Object.hasOwn(rates,country)||!Object.hasOwn(rates[country],product))return null;const p=PRODUCTS[product];return {name:p.name,amount:p.amount,shipping:rates[country][product],region:country};}
+  if(live){if(!allowedCountries(env).has(country)||country!=="CA")return null;const p=PRODUCTS[product];return {name:p.name,amount:p.amount,shipping:domesticRates[product],region:country};}
   const index=REGIONS.findIndex(r=>r.codes.includes(country));
   if(index<0) return null;
   const p=PRODUCTS[product];
   return {name:p.name,amount:p.amount,shipping:p.shipping[index],region:REGIONS[index].label};
 }
 function options(env) {
-  return {test:!live,...(live?{available:available(env)}:{}),products:Object.entries(PRODUCTS).filter(([id])=>!live||[...allowedCountries(env)].some(country=>Object.hasOwn(approvedRates(env)[country],id))).map(([id,p])=>({id,name:p.name,amount:p.amount})),
-    regions:live?[...allowedCountries(env)].sort().map(country=>({label:country,codes:[country],shipping:approvedRates(env)[country]})):REGIONS.map((r,index)=>({label:r.label,codes:r.codes,shipping:Object.fromEntries(Object.entries(PRODUCTS).map(([id,p])=>[id,p.shipping[index]]))}))};
+  return {test:!live,...(live?{available:available(env)}:{}),products:Object.entries(PRODUCTS).filter(()=>!live||allowedCountries(env).size>0).map(([id,p])=>({id,name:p.name,amount:p.amount})),
+    regions:live?[...allowedCountries(env)].sort().map(country=>({label:country,codes:[country],shipping:country==="CA"?domesticRates:{},liveQuote:country!=="CA"})):REGIONS.map((r,index)=>({label:r.label,codes:r.codes,shipping:Object.fromEntries(Object.entries(PRODUCTS).map(([id,p])=>[id,p.shipping[index]]))}))};
 }
-function checkoutParams(product,country,origin,env={}) {
-  const q=quote(product,country,env);
+function checkoutParams(product,country,origin,env={},verified=null) {
+  const q=live&&country!=="CA"&&verified&&Object.hasOwn(PRODUCTS,product)?{name:PRODUCTS[product].name,amount:PRODUCTS[product].amount,shipping:verified.shipping,region:country}:quote(product,country,env);
   if(!q||!ORIGINS.has(origin)||(live&&(!available(env)||!allowedCountries(env).has(country)))) return null;
   const params=new URLSearchParams({
     mode:"payment",
@@ -65,7 +62,7 @@ function checkoutParams(product,country,origin,env={}) {
     "line_items[0][quantity]":"1",
     "shipping_address_collection[allowed_countries][0]":country,
     "shipping_options[0][shipping_rate_data][type]":"fixed_amount",
-    "shipping_options[0][shipping_rate_data][display_name]":"Tracked shipping - "+q.region,
+    "shipping_options[0][shipping_rate_data][display_name]":live?(verified?.serviceName||serviceNames["CA.FLAT"]):"Tracked shipping - "+q.region,
     "shipping_options[0][shipping_rate_data][fixed_amount][amount]":String(q.shipping),
     "shipping_options[0][shipping_rate_data][fixed_amount][currency]":"cad",
     "adaptive_pricing[enabled]":"false",
@@ -76,7 +73,7 @@ function checkoutParams(product,country,origin,env={}) {
     success_url:origin+page+"?result=returned&session_id={CHECKOUT_SESSION_ID}",
     cancel_url:origin+page+"?result=cancelled"
   });
-  if(live){params.delete("integration_identifier");params.set("consent_collection[terms_of_service]","required");params.set("metadata[brick_checkout_version]","1");params.set("metadata[brick_subtotal]",String(q.amount));params.set("metadata[brick_shipping]",String(q.shipping));params.set("metadata[brick_tax_mode]",env.LIVE_TAX_MODE);params.set("payment_method_types[0]","card");if(env.LIVE_TAX_MODE==="stripe_tax"){params.set("line_items[0][price_data][tax_behavior]","exclusive");params.set("shipping_options[0][shipping_rate_data][tax_behavior]","exclusive");}}
+  if(live){params.set("metadata[brick_shipping_service]",verified?.service||"CA.FLAT");if(country==="US"){if(!verified?.postal)return null;params.set("metadata[brick_quote_zip]",verified.postal);params.set("custom_text[shipping_address][message]","Use the quoted ZIP code "+verified.postal+". Changing it requires a new shipping quote; otherwise shipment will be held for review.");}params.delete("integration_identifier");params.set("consent_collection[terms_of_service]","required");params.set("metadata[brick_checkout_version]","1");params.set("metadata[brick_subtotal]",String(q.amount));params.set("metadata[brick_shipping]",String(q.shipping));params.set("metadata[brick_tax_mode]",env.LIVE_TAX_MODE);params.set("payment_method_types[0]","card");if(env.LIVE_TAX_MODE==="stripe_tax"){params.set("line_items[0][price_data][tax_behavior]","exclusive");params.set("shipping_options[0][shipping_rate_data][tax_behavior]","exclusive");}}
   return params;
 }
 async function readSmallJson(request) {
@@ -108,7 +105,7 @@ function orderDetails(s){
   let amount=q.amount,shipping=q.shipping,tax=0;
   if(live){if(s.metadata.brick_checkout_version!=="1"||!/^\d{1,8}$/.test(s.metadata.brick_subtotal||"")||!/^\d{1,8}$/.test(s.metadata.brick_shipping||"")||!["stripe_tax","no_collection_confirmed"].includes(s.metadata.brick_tax_mode))return null;amount=Number(s.metadata.brick_subtotal);shipping=Number(s.metadata.brick_shipping);tax=s.total_details?.amount_tax;if(amount<=0||!Number.isSafeInteger(tax)||tax<0||s.total_details?.amount_discount!==0)return null;if(s.metadata.brick_tax_mode==="no_collection_confirmed"&&(tax!==0||s.automatic_tax?.enabled!==false))return null;if(s.metadata.brick_tax_mode==="stripe_tax"&&(s.automatic_tax?.enabled!==true||(s.status==="complete"&&s.automatic_tax?.status!=="complete")))return null;if(s.status==="complete"&&s.payment_status==="paid"){const address=(s.collected_information?.shipping_details||s.shipping_details)?.address;if(address?.country!==s.metadata.shipping_country||!address.line1||!s.customer_details?.email||s.consent?.terms_of_service!=="accepted")return null;}}
   if(!Number.isSafeInteger(s.amount_subtotal)||!Number.isSafeInteger(s.amount_total)||!Number.isSafeInteger(s.total_details?.amount_shipping)||s.amount_subtotal!==amount||s.total_details.amount_shipping!==shipping||s.amount_total!==amount+shipping+tax)return null;
-  return {reference:"BE-"+s.id.slice(-12).toUpperCase(),product:q.name,subtotal:s.amount_subtotal,shipping:s.total_details.amount_shipping,...(live?{tax}:{}),total:s.amount_total,currency:s.currency,country:s.metadata.shipping_country,state:s.status==="complete"&&s.payment_status==="paid"?"paid":s.status==="expired"?"expired":s.status==="complete"?"pending":"incomplete",test:!live};
+  return {reference:"BE-"+s.id.slice(-12).toUpperCase(),product:q.name,subtotal:s.amount_subtotal,shipping:s.total_details.amount_shipping,...(live?{tax,shippingReview:!!shippingMismatch(s),shippingService:s.metadata.brick_shipping_service||""}:{}),total:s.amount_total,currency:s.currency,country:s.metadata.shipping_country,state:s.status==="complete"&&s.payment_status==="paid"?"paid":s.status==="expired"?"expired":s.status==="complete"?"pending":"incomplete",test:!live};
 }
 async function stripeRead(stripeFetch,key,path){
   const response=await stripeFetch("https://api.stripe.com/v1/"+path,{method:"GET",redirect:"manual",headers:stripeHeaders(key),signal:AbortSignal.timeout(15000)});
@@ -170,6 +167,7 @@ async function orderWebhook(request,env,stripeFetch){
       body:new URLSearchParams({"metadata[brick_verified_paid]":"1","metadata[brick_order_reference]":order.reference}),signal:AbortSignal.timeout(15000)
     });
     if(!response.ok)throw Error("stripe write");
+    if(live&&shippingMismatch(session))return json({received:true,state:"paid",shippingReview:true});
     const notification=await notifyConfirmation({...order,id:session.id,email:session.customer_details?.email||""},env);
     // Stripe can safely retry known pre-send failures. Uncertain sends require owner review.
     if(notification.state==="retryable"||notification.state==="unavailable")return json({received:true,state:"paid",notification:notification.state},503);
@@ -186,6 +184,7 @@ function adminOrder(session){
  return {...order,webhookVerified:session.metadata.brick_verified_paid==="1",id:session.id,created:session.created,customer:shipping.name||session.customer_details?.name||"",email:session.customer_details?.email||"",address:{line1:address.line1||"",line2:address.line2||"",city:address.city||"",state:address.state||"",postal_code:address.postal_code||"",country:address.country||""},fulfillment:["ready_to_pack","packed","shipped"].includes(session.metadata.brick_fulfillment)?session.metadata.brick_fulfillment:"ready_to_pack",carrier:session.metadata.brick_carrier||"",tracking:session.metadata.brick_tracking||""};
 }
 async function paymentReview(session,stripeFetch,key){
+ if(live&&shippingMismatch(session))return {state:"review_required",reason:"Shipping ZIP differs from the quoted ZIP; hold fulfillment and arrange corrected shipping or refund."};
  const paymentId=typeof session.payment_intent==="string"?session.payment_intent:session.payment_intent?.id;
  if(typeof paymentId!=="string"||!/^pi_[A-Za-z0-9]+$/.test(paymentId))return {state:"review_required",reason:"PaymentIntent missing"};
  const intent=await stripeRead(stripeFetch,key,"payment_intents/"+encodeURIComponent(paymentId)+"?expand%5B%5D=latest_charge");
@@ -204,7 +203,7 @@ async function adminOrders(request,env,stripeFetch){
  if(input?.action==="gmail_status")return json({test:!live,configured:gmailConfigured(env)&&!!env.SHIPPING_NOTIFICATIONS,storage:!!env.SHIPPING_NOTIFICATIONS,health:await gmailHealth(env)});
  if(live&&input?.action==="preflight")return json({test:false,checks:launchChecks(env),available:available(env),shippingDraft:approvedRates(env),build:LIVE_BUILD,deployment:env.CF_VERSION_METADATA?.id??null});
  if(live&&input?.action==="canadapost_check")return json({test:false,canadaPost:await canadaPostHealth(env)});
- if(live&&input?.action==="canadapost_rate_preview")return json({test:false,preview:await canadaPostRatePreview(input,env)});
+ if(live&&input?.action==="canadapost_rate_preview")return json({test:false,preview:await storeShippingQuote(input,env)});
  if(live&&input?.action==="connection_check"){
    const stripeKey=keyFor(env),secret=webhookSecret(env);
    const checkStripe=async()=>{if(!stripeKey)return "missing";try{const list=await stripeRead(stripeFetch,stripeKey,"checkout/sessions?limit=1");return Array.isArray(list.data)?"connected":"unexpected_response";}catch{return "failed";}};
@@ -281,7 +280,7 @@ async function adminOrders(request,env,stripeFetch){
  }catch{return json({error:"Stripe order service unavailable. Check permissions and try again."},502);}
 }
 
-async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetch(url,init),accessFetch=(url,init)=>globalThis.fetch(url,init)) {
+async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetch(url,init),accessFetch=(url,init)=>globalThis.fetch(url,init),carrierFetch=(url,init)=>globalThis.fetch(url,init)) {
   const url=new URL(request.url);
   const deskPath=url.pathname==="/order-desk-"+mode+".html"||url.pathname==="/order-desk-"+mode||url.pathname==="/order-desk-"+mode+".js"||url.pathname==="/order-desk.css"||url.pathname===prefix+"/admin"||url.pathname==="/live"||url.pathname==="/test";
   if(deskPath||url.origin===ORDER_ORIGIN){
@@ -307,6 +306,15 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
   }
   if(url.pathname===prefix+"/confirmation")return confirmation(request,env,stripeFetch);
   if(url.pathname===prefix+"/webhook")return orderWebhook(request,env,stripeFetch);
+  if(live&&url.pathname===prefix+"/quote"){
+   if(request.method!=="POST")return json({error:"Method not allowed"},405);
+   if(!ORIGINS.has(url.origin)||request.headers.get("origin")!==url.origin)return json({error:"Origin not allowed"},403);
+   if(!available(env))return json({error:"Online orders are not open yet."},503);
+   if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||""))return json({error:"JSON required"},415);
+   let input;try{input=await readSmallJson(request);}catch{return json({error:"Invalid request"},400);}
+   if(!input||Object.keys(input).sort().join(",")!=="country,postal,product")return json({error:"Invalid request fields"},400);
+   const q=await currentQuote(input,env,carrierFetch);return q?json({test:false,...q}):json({error:"No tracked shipping quote available for this destination."},422);
+  }
   if(url.pathname!==prefix+"/session") return json({error:"Not found"},404);
   if(request.method!=="POST") return json({error:"Method not allowed"},405);
   if(!ORIGINS.has(url.origin)||request.headers.get("origin")!==url.origin) return json({error:"Origin not allowed"},403);
@@ -318,9 +326,15 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
   if(!(live?/^(?:rk|sk)_live_[A-Za-z0-9]+$/:/^rk_test_[A-Za-z0-9]+$/).test(key)) return json({error:live?"Live payment configuration invalid. No payment created.":"STRIPE_TEST_KEY binding exists but is not a valid restricted test key format. No payment created."},503);
   let input;
   try {input=await readSmallJson(request);} catch {return json({error:"Invalid request"},400);}
-  if(!input||Array.isArray(input)||typeof input!=="object"||Object.keys(input).sort().join(",")!=="country,product,requestId") return json({error:"Invalid request fields"},400);
+  if(!input||Array.isArray(input)||typeof input!=="object"||(live&&input.country!=="CA"?Object.keys(input).sort().join(",")!=="country,postal,product,requestId,service,shipping":Object.keys(input).sort().join(",")!=="country,product,requestId")) return json({error:"Invalid request fields"},400);
   if(typeof input.requestId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.requestId)) return json({error:"Invalid request ID"},400);
-  const params=checkoutParams(input.product,input.country,url.origin,env);
+  let verified=null;
+  if(live&&input.country!=="CA"){
+   verified=await currentQuote(input,env,carrierFetch);
+   if(!verified)return json({error:"No tracked shipping quote available. No payment created."},422);
+   if(verified.shipping!==input.shipping||verified.service!==input.service)return json({error:"Shipping price changed. Request a fresh quote before continuing.",code:"quote_changed"},409);
+  }
+  const params=checkoutParams(input.product,input.country,url.origin,env,verified);
   if(!params) return json({error:"Unsupported product or destination; other destinations require an individual quote."},400);
   try {
     const response=await stripeFetch("https://api.stripe.com/v1/checkout/sessions",{
@@ -352,11 +366,11 @@ return {handleRequest,checkoutParams};
 const testCheckout=makeCheckout(false),liveCheckout=makeCheckout(true);
 export const checkoutParams=testCheckout.checkoutParams;
 export const liveCheckoutParams=liveCheckout.checkoutParams;
-export async function handleRequest(request,env,stripeFetch,accessFetch){const url=new URL(request.url),path=url.pathname;const live=(url.origin===ORDER_ORIGIN&&path==="/")||path.startsWith('/api/checkout-live/')||['/live','/order-desk-live','/order-desk-live.html','/order-desk-live.js'].includes(path);return (live?liveCheckout:testCheckout).handleRequest(request,env,stripeFetch,accessFetch);}
+export async function handleRequest(request,env,stripeFetch,accessFetch,carrierFetch){const url=new URL(request.url),path=url.pathname;const live=(url.origin===ORDER_ORIGIN&&path==="/")||path.startsWith('/api/checkout-live/')||['/live','/order-desk-live','/order-desk-live.html','/order-desk-live.js'].includes(path);return (live?liveCheckout:testCheckout).handleRequest(request,env,stripeFetch,accessFetch,carrierFetch);}
 // Production entry point never dispatches to test checkout or test order management.
-export async function productionRequest(request,env,stripeFetch,accessFetch){
+export async function productionRequest(request,env,stripeFetch,accessFetch,carrierFetch){
  const path=new URL(request.url).pathname;
  if(/^\/api\/checkout-test(?:\/|$)/i.test(path)||/^\/checkout-test(?:[./]|$)/i.test(path)||/^\/order-desk-test(?:[./]|$)/i.test(path)||/^\/test(?:\/|$)/i.test(path))return json({error:"Not found"},404);
- return liveCheckout.handleRequest(request,env,stripeFetch,accessFetch);
+ return liveCheckout.handleRequest(request,env,stripeFetch,accessFetch,carrierFetch);
 }
 export default {fetch(request,env){return productionRequest(request,env);}};
