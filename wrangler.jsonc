@@ -35,5 +35,23 @@
         "ShippingNotification"
       ]
     }
+  ],
+  "ratelimits": [
+    {
+      "name": "CHECKOUT_QUOTE_LIMIT",
+      "namespace_id": "12061101",
+      "simple": {
+        "limit": 12,
+        "period": 60
+      }
+    },
+    {
+      "name": "CHECKOUT_SESSION_LIMIT",
+      "namespace_id": "12061102",
+      "simple": {
+        "limit": 5,
+        "period": 60
+      }
+    }
   ]
 }

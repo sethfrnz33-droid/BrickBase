@@ -3,7 +3,7 @@ import {gmailConfigured,gmailHealth,notifyShipping,notifyPacking,notifyConfirmat
 export {ShippingNotification} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs,deskCss,liveDeskHtml,liveDeskJs} from "./order-desk-assets.mjs";
-const LIVE_BUILD = "flat-live-shipping-v1";
+const LIVE_BUILD = "checkout-rate-limit-v1";
 const JSON_HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex"};
 const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
 // Separate test and live credentials, APIs, webhooks and dashboards. Live creation fails closed.
@@ -24,7 +24,20 @@ async function currentQuote(input,env,carrierFetch){
  return q?{shipping:q.cents,service:q.serviceCode,serviceName:serviceNames[q.serviceCode],postal:input.country==="US"?zip5(input.postal):"",estimatedPackaging:d.estimatedPackaging}:null;
 }
 const shippingMismatch=s=>s.metadata?.shipping_country==="US"&&s.metadata?.brick_shipping_service&&(!zip5(s.metadata.brick_quote_zip)||zip5((s.collected_information?.shipping_details||s.shipping_details)?.address?.postal_code)!==s.metadata.brick_quote_zip);
-function launchChecks(env){return {enabled:env.LIVE_CHECKOUT_ENABLED==="true",restrictedKey:!!liveKey(env),webhook:typeof env.STRIPE_LIVE_WEBHOOK_SECRET==="string"&&env.STRIPE_LIVE_WEBHOOK_SECRET.startsWith("whsec_"),webhookVerified:env.LIVE_WEBHOOK_VERIFIED==="true",taxMode:["stripe_tax","no_collection_confirmed"].includes(env.LIVE_TAX_MODE),termsApproved:env.LIVE_TERMS_APPROVED==="true",countries:allowedCountries(env).size>0,shippingRates:env.LIVE_SHIPPING_RATES_VERIFIED==="true",rateLimitReady:env.LIVE_RATE_LIMIT_READY==="true"};}
+const rateLimitConfigured=env=>typeof env.CHECKOUT_QUOTE_LIMIT?.limit==="function"&&typeof env.CHECKOUT_SESSION_LIMIT?.limit==="function";
+async function checkoutRateLimit(request,env,kind){
+ const limiter=kind==="quote"?env.CHECKOUT_QUOTE_LIMIT:env.CHECKOUT_SESSION_LIMIT;
+ if(typeof limiter?.limit!=="function")return json({error:"Checkout protection unavailable."},503);
+ // Cloudflare supplies this header; a shared fallback limits requests lacking it.
+ const key=request.headers.get("cf-connecting-ip")||"unknown";
+ try{
+  const result=await limiter.limit({key});
+  if(result?.success===true)return null;
+  if(result?.success===false)return new Response(JSON.stringify({error:"Too many requests. Retry in one minute."}),{status:429,headers:{...JSON_HEADERS,"retry-after":"60"}});
+ }catch{}
+ return json({error:"Checkout protection unavailable."},503);
+}
+function launchChecks(env){return {enabled:env.LIVE_CHECKOUT_ENABLED==="true",restrictedKey:!!liveKey(env),webhook:typeof env.STRIPE_LIVE_WEBHOOK_SECRET==="string"&&env.STRIPE_LIVE_WEBHOOK_SECRET.startsWith("whsec_"),webhookVerified:env.LIVE_WEBHOOK_VERIFIED==="true",taxMode:["stripe_tax","no_collection_confirmed"].includes(env.LIVE_TAX_MODE),termsApproved:env.LIVE_TERMS_APPROVED==="true",countries:allowedCountries(env).size>0,shippingRates:env.LIVE_SHIPPING_RATES_VERIFIED==="true",rateLimitReady:rateLimitConfigured(env)};}
 const available=env=>Object.values(launchChecks(env)).every(Boolean);
 const PRODUCTS = Object.freeze({
   brickos: { name: "BrickOS Wireless ECU Tuning Adapter", amount: 12000, shipping: [2000,2500,4000,5000] },
@@ -310,6 +323,7 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
    if(request.method!=="POST")return json({error:"Method not allowed"},405);
    if(!ORIGINS.has(url.origin)||request.headers.get("origin")!==url.origin)return json({error:"Origin not allowed"},403);
    if(!available(env))return json({error:"Online orders are not open yet."},503);
+   const limit=await checkoutRateLimit(request,env,"quote");if(limit)return limit;
    if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||""))return json({error:"JSON required"},415);
    let input;try{input=await readSmallJson(request);}catch{return json({error:"Invalid request"},400);}
    if(!input||Object.keys(input).sort().join(",")!=="country,postal,product")return json({error:"Invalid request fields"},400);
@@ -320,6 +334,7 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
   if(!ORIGINS.has(url.origin)||request.headers.get("origin")!==url.origin) return json({error:"Origin not allowed"},403);
   if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||"")) return json({error:"JSON required"},415);
   if(live&&!available(env))return json({error:"Online orders are not open yet."},503);
+  if(live){const limit=await checkoutRateLimit(request,env,"session");if(limit)return limit;}
   const rawKey=live?env.STRIPE_LIVE_KEY:env.STRIPE_TEST_KEY;
   if(typeof rawKey!=="string"||!rawKey.trim()) return json({error:live?"Live payment configuration missing. No payment created.":"STRIPE_TEST_KEY binding missing or empty in the active Worker deployment. No payment created."},503);
   const key=rawKey.trim();
