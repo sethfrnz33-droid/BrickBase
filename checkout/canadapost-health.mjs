@@ -99,8 +99,19 @@ export async function canadaPostRatePreview(input,env,fetcher=fetchDefault){
   const res=await fetcher(base+"/rating/v1/prices",{method:"POST",redirect:"manual",headers,body:JSON.stringify(scenario),signal:AbortSignal.timeout(15000)});
   if(!res.ok)return {state:"price_request_rejected",http:res.status,...await priceDiagnostic(res,[auth.token,rp.id,rp.secret,pair(env,"CANADAPOST").id,pair(env,"CANADAPOST").secret,platform,customer,postal,input.postal])};
   const data=await res.json();
-  const list=Array.isArray(data?.quotes)?data.quotes:Array.isArray(data?.priceQuotes?.priceQuote)?data.priceQuotes.priceQuote:null;
-  if(!list)return {state:"unrecognized_price_response",http:res.status};
+  // Accept explicit quote containers, including a top-level array. Never infer a price from arbitrary fields.
+  const candidates=[data,data?.quotes,data?.priceQuotes,data?.priceQuotes?.priceQuote,data?.quotes?.quote,data?.quotes?.priceQuote,data?.priceQuote,data?.prices,data?.rates,data?.data?.quotes,data?.data?.priceQuotes,data?.data?.priceQuotes?.priceQuote,data?.data];
+  const list=candidates.find(Array.isArray);
+  // Shape-only diagnostic: no response values, addresses, tokens or headers are returned.
+  const shape=(value,depth=0)=>{
+   if(value===null)return "null";
+   if(depth>=5)return Array.isArray(value)?"array":typeof value;
+   if(Array.isArray(value))return "["+(value.length?shape(value[0],depth+1):"empty")+"]";
+   if(typeof value!=="object")return typeof value;
+   return "{"+Object.keys(value).slice(0,25).filter(k=>/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(k)).map(k=>k+":"+shape(value[k],depth+1)).join(",")+"}";
+  };
+  const responseShape=()=>("Response structure: "+shape(data)).slice(0,1600);
+  if(!list)return {state:"unrecognized_price_response",http:res.status,reason:responseShape()};
   const rates=[];
   for(const q of list){
    if(!q||typeof q!=="object"||!tracked.has(q.serviceCode))continue;
@@ -116,6 +127,6 @@ export async function canadaPostRatePreview(input,env,fetcher=fetchDefault){
    rates.push({serviceCode:q.serviceCode,cents,coverageConfirmed,signatureConfirmed,eligible:product!=="bigbrick"||coverageConfirmed&&signatureConfirmed});
   }
   rates.sort((a,b)=>a.cents-b.cents);
-  return {state:rates.length?"prices_received":"no_tracked_prices",http:res.status,product,country,parcel,quoteType:scenario.quoteType,estimatedPackaging:true,rates};
+  return {state:rates.length?"prices_received":"no_tracked_prices",http:res.status,product,country,parcel,quoteType:scenario.quoteType,estimatedPackaging:true,rates,...(!rates.length?{reason:responseShape()}:{}),...(product==="bigbrick"&&rates.length&&!rates.some(q=>q.eligible)?{reason:responseShape()}: {})};
  }catch{return {state:"price_transport_or_parse_error"};}
 }
