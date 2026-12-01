@@ -41,7 +41,8 @@ try{
  await page.keyboard.press('ArrowDown');await page.keyboard.press('x');
  await page.waitForFunction(n=>Number(document.querySelector('#s-frames')?.textContent)>n+10,before,{timeout:60000});
  const manifest=JSON.parse(await readFile(resolve(root,'playground/native/manifest.json'),'utf8'));
- if(manifest.stimProtocol===2){
+ assert.equal(manifest.stimProtocol,2,"Native simulator protocol must be verified before publishing");
+ {
   await page.locator('#stim-idle').click();
   await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===850,{},{timeout:90000});
   await page.locator('#stim-cruise').click();
