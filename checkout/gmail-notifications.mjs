@@ -39,12 +39,27 @@ async function sendOrderEmail(order,env,kind,fetcher=(url,init)=>globalThis.fetc
  return {accepted:true,id:result.id};
 }
 
+
+export async function sendCompatibilityEmail({name,contact,bytes},env,fetcher=(url,init)=>globalThis.fetch(url,init)){
+ if(!gmailConfigured(env)||!(bytes instanceof Uint8Array)||bytes.length>2097152||!name.toLowerCase().endsWith('.ini'))throw Error('Invalid compatibility submission');
+ const token=await accessToken(env,fetcher),boundary='brick-compat-'+crypto.randomUUID(),safeName=name.replace(/[^A-Za-z0-9_.-]/g,'_').slice(0,180)||'definition.ini';
+ let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+ const attachment=btoa(binary).match(/.{1,76}/g).join('\r\n');
+ const body=base64('Consented website INI submission for compatibility review.\nOriginal filename: '+name+'\nOptional contact: '+(contact||'Not supplied')+'\nNo capture file was included.').match(/.{1,76}/g).join('\r\n');
+ const mime=['From: Brick ECU <'+mailbox+'>','To: '+mailbox,'Subject: BrickOS INI compatibility submission','MIME-Version: 1.0','Content-Type: multipart/mixed; boundary="'+boundary+'"','','--'+boundary,'Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',body,'--'+boundary,'Content-Type: application/octet-stream; name="'+safeName+'"','Content-Disposition: attachment; filename="'+safeName+'"','Content-Transfer-Encoding: base64','',attachment,'--'+boundary+'--',''].join('\r\n');
+ const res=await fetcher('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({raw:base64(mime).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}),signal:AbortSignal.timeout(20000)});
+ if(!res.ok)throw Error('Gmail submission rejected');
+ const result=await res.json();return {accepted:typeof result.id==='string'&&!!result.id};
+}
 // One durable object per Stripe session. Persist the claim before calling Gmail.
 export class ShippingNotification {
  constructor(ctx,env){this.ctx=ctx;this.env=env;}
  async fetch(request){
   if(request.method!=="POST")return Response.json({state:"unavailable"},{status:405});
   const order=await request.json();
+  if(new URL(request.url).pathname==="/compatibility-budget"){
+   const ok=await this.ctx.storage.transaction(async tx=>{const now=Date.now(),prior=await tx.get('compatibility_budget'),window=prior&&now-prior.started<3600000?prior:{started:now,count:0};if(window.count>=10)return false;await tx.put('compatibility_budget',{started:window.started,count:window.count+1});return true;});return Response.json({ok});
+  }
   if(new URL(request.url).pathname==="/manage-token"){
    if(!["issue","verify"].includes(order.action))return Response.json({ok:false},{status:400});
    const result=await this.ctx.storage.transaction(async tx=>{

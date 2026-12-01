@@ -4,6 +4,7 @@ export {ShippingNotification} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs,deskCss,liveDeskHtml,liveDeskJs} from "./order-desk-assets.mjs";
 import {customerOrderPage,customerOrderScript} from "./customer-order.mjs";
+import {compatibilityShare} from "./compatibility-share.mjs";
 const LIVE_BUILD = "shopping-cart-v3";
 const JSON_HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex"};
 const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
@@ -593,6 +594,18 @@ export async function handleRequest(request,env,stripeFetch,accessFetch,carrierF
 // Production entry point never dispatches to test checkout or test order management.
 export async function productionRequest(request,env,stripeFetch,accessFetch,carrierFetch){
  const url=new URL(request.url),path=url.pathname;
+ if(path==="/api/compatibility/share")return compatibilityShare(request,env);
+ if(path.startsWith("/playground/browser/")&&["https://brickecu.com","https://www.brickecu.com"].includes(url.origin)){
+  if(!["GET","HEAD"].includes(request.method))return json({error:"Method not allowed"},405);
+  const filename=path.slice("/playground/browser/".length)||"index.html";
+  if(!["index.html","app.js","app.css","core.mjs","ini-fast-cache.mjs"].includes(filename))return json({error:"Not found"},404);
+  const asset=await env.ASSETS.fetch(new Request(url.origin+"/playground/browser/"+(filename==="index.html"?"":filename),{method:request.method}));
+  if(!asset.ok)return asset;
+  const hdr=new Headers(asset.headers);hdr.set("access-control-allow-origin","*");hdr.set("cross-origin-resource-policy","cross-origin");hdr.set("referrer-policy","no-referrer");hdr.set("x-content-type-options","nosniff");
+  hdr.set("content-type",filename.endsWith(".mjs")||filename.endsWith(".js")?"text/javascript; charset=utf-8":filename.endsWith(".css")?"text/css; charset=utf-8":"text/html; charset=utf-8");
+  hdr.set("content-security-policy","default-src 'none'; script-src https://brickecu.com https://www.brickecu.com; style-src https://brickecu.com https://www.brickecu.com 'unsafe-inline'; img-src https://brickecu.com https://www.brickecu.com data: blob:; font-src https://brickecu.com https://www.brickecu.com data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors https://brickecu.com https://www.brickecu.com");
+  return new Response(asset.body,{status:asset.status,headers:hdr});
+ }
  if(["/manage-order","/manage-order-test","/manage-order.js"].includes(path)){
   if(url.origin!=="https://brickecu.com"||!["GET","HEAD"].includes(request.method)||path==="/manage-order-test"&&env.SANDBOX_ENABLED!=="true")return json({error:"Not found"},404);
   const script=path.endsWith(".js");
