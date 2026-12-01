@@ -79,6 +79,14 @@ Each engine page must include exact engine code and model/year, OEM connector re
 
 Cloudflare Workers is connected to this GitHub repository; changes to the configured production branch should trigger a deployment. The site is static HTML/CSS/JS; linked pages must be served as files from the repository root.
 
+### Compatibility Lab and native 3DS preview
+
+- `/playground/` runs local INI analysis and the offline browser console; `/playground/native/` launches the compiled Brick Tuner Suite 3DSX using the pinned Gaemboy WebAssembly emulator, with native screens and mapped controls.
+- The native launcher requires a published `playground/native/manifest.json` with `ready: true`, verified executable hash, and the runtime files. WebAssembly threads require cross-origin isolation headers provided by the Cloudflare Worker.
+- `assemble-native-preview.yml` reassembles the exact guest executable and publishes the runtime only after Chromium boots the guest, renders a nonblank framebuffer and continues running after input. This smoke test does not certify every menu, INI, or physical ECU.
+- After automated publication, run the site integrity checks against the publication commit (GitHub Actions bot pushes do not automatically trigger other Actions workflows). Verify the production manifest and launch page after Cloudflare deployment.
+
+
 ## External documentation
 
 - [rusEFI Proteus manual](https://wiki.rusefi.com/Proteus-Manual/)
