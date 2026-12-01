@@ -30,7 +30,8 @@ async function sendOrderEmail(order,env,kind,fetcher=(url,init)=>globalThis.fetc
  const token=await accessToken(env,fetcher);
  const money=n=>"CAD $"+(n/100).toFixed(2);
  const lines=kind==="merchant_order"?[order.test?"TEST ORDER — no real payment or shipment.":"A new paid Brick ECU order has arrived.","","Order: "+order.reference,"Product: "+order.product,"Quantity: 1","Subtotal: "+money(order.subtotal),"Shipping: "+money(order.shipping),"Tax: "+money(order.tax??0),"Total: "+money(order.total),"",order.shippingReview?"HOLD: shipping address differs from the quote. Resolve before dispatch.":"Review the order before packing or dispatch.","Order dashboard: https://orders.brickecu.com/"+(order.test?"order-desk-sandbox":"")]:kind==="refund_owner"||kind==="refund_customer"?["Order cancelled; do not dispatch.","","Order: "+order.reference,"Product: "+order.product,"Refund amount: "+money(order.total),"Stripe refund status: "+order.refundStatus,"The refund is returned to the original payment method; pending refunds are not final."]:kind==="shipping"?[order.test?"This is a Brick ECU TEST shipping notification. No real parcel was dispatched.":"Your Brick ECU order has shipped.","","Order: "+order.reference,"Product: "+order.product,"Carrier: "+order.carrier,"Tracking: "+order.tracking]:kind==="packing"?[order.test?"This is a Brick ECU TEST packing notification. No real parcel was packed.":"Your Brick ECU order has been packed and is awaiting dispatch.","","Order: "+order.reference,"Product: "+order.product,"","We will email your carrier and tracking details when your order ships."]:[order.test?"This is a Brick ECU TEST order confirmation. No real payment was taken.":"Thank you for your Brick ECU order. Your payment has been received.","","Order: "+order.reference,"Product: "+order.product,"Quantity: 1","Subtotal: "+money(order.subtotal),"Shipping: "+money(order.shipping),"Tax: "+money(order.tax??0),"Total: "+money(order.total),"","We will send shipping details when your order is dispatched."];
- const body=[...lines,"","Questions? Reply to "+mailbox].join("\r\n");
+ const manage=kind==="confirmation"&&typeof order.manageUrl==="string"&&/^https:\/\/brickecu\.com\/manage-order(?:-test)?#cs_(?:live|test)_[A-Za-z0-9]{8,250}\.[a-f0-9]{64}$/.test(order.manageUrl)?["","Manage your order (private link — do not share):",order.manageUrl]:[];
+ const body=[...lines,...manage,"","Questions? Reply to "+mailbox].join("\r\n");
  const mime=["From: Brick ECU <"+mailbox+">","To: "+recipient,"Reply-To: "+mailbox,"Subject: "+(order.test?"[TEST] ":"")+"Brick ECU "+(kind==="merchant_order"?"new paid order - "+order.reference:kind==="refund_owner"?"owner cancellation notice":kind==="refund_customer"?"cancellation confirmation":kind==="shipping"?"shipping confirmation":kind==="packing"?"order packed":"order confirmation"),"MIME-Version: 1.0","Content-Type: text/plain; charset=UTF-8","Content-Transfer-Encoding: base64","",base64(body).match(/.{1,76}/g).join("\r\n")].join("\r\n");
  const response=await fetcher("https://gmail.googleapis.com/gmail/v1/users/me/messages/send",{method:"POST",redirect:"manual",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({raw:base64(mime).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}),signal:AbortSignal.timeout(15000)});
  if(!response.ok){let error;try{error=(await response.json()).error;}catch{}throw Object.assign(Error("Gmail rejected the message."),{safeRetry:[400,401,403,404,429].includes(response.status),diagnostic:diagnostic("gmail",response.status,error?.errors?.[0]?.reason||error?.status)});}
@@ -44,6 +45,21 @@ export class ShippingNotification {
  async fetch(request){
   if(request.method!=="POST")return Response.json({state:"unavailable"},{status:405});
   const order=await request.json();
+  if(new URL(request.url).pathname==="/manage-token"){
+   if(!["issue","verify"].includes(order.action))return Response.json({ok:false},{status:400});
+   const result=await this.ctx.storage.transaction(async tx=>{
+    let token=await tx.get("customer_manage_token_v1");
+    if(order.action==="issue"){
+     if(!token){token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");await tx.put("customer_manage_token_v1",token);}
+     return {token};
+    }
+    if(typeof token!=="string"||typeof order.token!=="string"||token.length!==64||order.token.length!==64)return {ok:false};
+    let diff=0;for(let i=0;i<64;i++)diff|=token.charCodeAt(i)^order.token.charCodeAt(i);
+    if(diff!==0)return {ok:false};
+    return {ok:true,locked:!!await tx.get("order_mutation")};
+   });
+   return Response.json(result);
+  }
   if(new URL(request.url).pathname==="/mutation"){
    if(!["begin","finish","resume_sandbox"].includes(order.action)||typeof order.token!=="string"||!/^[0-9a-f-]{36}$/i.test(order.token))return Response.json({ok:false});
    const ok=await this.ctx.storage.transaction(async tx=>{
@@ -91,7 +107,7 @@ async function notifyOrder(order,env,kind){
  if(!env.SHIPPING_NOTIFICATIONS)return {state:"unavailable"};
  try{
   const stub=env.SHIPPING_NOTIFICATIONS.get(env.SHIPPING_NOTIFICATIONS.idFromName(order.id));
-  const result=await stub.fetch("https://shipping.internal/send",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({kind,id:order.id,test:order.test,email:order.email,fulfillment:order.fulfillment,carrier:order.carrier,tracking:order.tracking,reference:order.reference,product:order.product,state:order.state,currency:order.currency,subtotal:order.subtotal,shipping:order.shipping,tax:order.tax??0,total:order.total,refundStatus:order.refundStatus,shippingReview:order.shippingReview})});
+  const result=await stub.fetch("https://shipping.internal/send",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({kind,id:order.id,test:order.test,email:order.email,fulfillment:order.fulfillment,carrier:order.carrier,tracking:order.tracking,reference:order.reference,product:order.product,state:order.state,currency:order.currency,subtotal:order.subtotal,shipping:order.shipping,tax:order.tax??0,total:order.total,refundStatus:order.refundStatus,shippingReview:order.shippingReview,manageUrl:order.manageUrl})});
   if(!result.ok)return {state:"unavailable"};
   const data=await result.json();
   return {state:["sent","already_sent","uncertain","retryable","not_configured","invalid_order"].includes(data.state)?data.state:"unavailable",...(data.diagnostic?{diagnostic:data.diagnostic}:{})};

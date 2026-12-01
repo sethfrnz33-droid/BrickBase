@@ -3,7 +3,8 @@ import {gmailConfigured,gmailHealth,notifyShipping,notifyPacking,notifyConfirmat
 export {ShippingNotification} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs,deskCss,liveDeskHtml,liveDeskJs} from "./order-desk-assets.mjs";
-const LIVE_BUILD = "refund-reconciliation-v1";
+import {customerOrderPage,customerOrderScript} from "./customer-order.mjs";
+const LIVE_BUILD = "customer-order-portal-v1";
 const JSON_HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex"};
 const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
 // Separate test and live credentials, APIs, webhooks and dashboards. Live creation fails closed.
@@ -183,7 +184,7 @@ async function orderWebhook(request,env,stripeFetch){
     const emailOrder={...order,id:session.id,email:sandbox?env.ORDER_ACCESS_EMAIL:session.customer_details?.email||""};
     const merchant=live?await notifyMerchantOrder(emailOrder,env):null;
     const held=live&&shippingMismatch(session);
-    const notification=held?{state:"shipping_hold"}:await notifyConfirmation(emailOrder,env);
+    const notification=held?{state:"shipping_hold"}:await customerConfirmation(emailOrder,env);
     // Separate persistent claims permit retry of either message without duplicating the other.
     const retry=[notification,merchant].some(n=>n&&(["retryable","unavailable"].includes(n.state)||live&&n.state==="not_configured"));
     return json({received:true,state:"paid",notification:notification.state,...(merchant?{merchantNotification:merchant.state}:{}),...(held?{shippingReview:true}:{})},retry?503:200);
@@ -220,14 +221,14 @@ async function mutation(env,id,action,token,hold=false){
  }catch{return false;}
 }
 const refundKey=env=>typeof env.STRIPE_REFUND_KEY==="string"&&(sandbox?/^rk_test_[A-Za-z0-9]+$/:/^rk_live_[A-Za-z0-9]+$/).test(env.STRIPE_REFUND_KEY.trim())?env.STRIPE_REFUND_KEY.trim():null;
-async function cancelOrder(input,env,stripeFetch,key){
+async function cancelOrder(input,env,stripeFetch,key,customer=false){
  if(!validSessionId(input.id)||input.confirm!==true||typeof input.reference!=="string")return json({error:"Verified cancellation and order reference required."},400);
  const rk=refundKey(env);if(env.LIVE_REFUNDS_ENABLED!=="true"||!rk)return json({error:"Refund automation is not enabled."},503);
  const token=crypto.randomUUID();
  let resumed=false;
  if(!await mutation(env,input.id,"begin",token)){
   // Only the explicitly confirmed sandbox cancellation may reclaim a held test order.
-  if(!sandbox||!await mutation(env,input.id,"resume_sandbox",token))return json({error:"Order locked for another operation or manual reconciliation."},409);
+  if(customer||!sandbox||!await mutation(env,input.id,"resume_sandbox",token))return json({error:"Order locked for another operation or manual reconciliation."},409);
   resumed=true;
  }
  let hold=resumed;
@@ -268,6 +269,55 @@ async function cancelOrder(input,env,stripeFetch,key){
   return json({test:!providerLive,order:result,refundStatus:refund.status,reconciled,notifications:{owner,customer}});
  }catch{return json({error:hold?"Refund outcome uncertain; order locked. Review Stripe.":"Unable to verify order; no refund submitted."},502);}
  finally{await mutation(env,input.id,"finish",token,hold);}
+}
+// Per-order random bearer credentials are stored in the existing durable object.
+// Public customer routes never expose the owner API, address, email, payment ID or notification diagnostics.
+async function manageToken(env,id,action,token){
+ if(!env.SHIPPING_NOTIFICATIONS)return null;
+ try{
+  const stub=env.SHIPPING_NOTIFICATIONS.get(env.SHIPPING_NOTIFICATIONS.idFromName(id));
+  const result=await stub.fetch("https://shipping.internal/manage-token",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action,token})});
+  if(!result.ok)return null;
+  return await result.json();
+ }catch{return null;}
+}
+async function customerConfirmation(order,env){
+ if(!live||!gmailConfigured(env))return notifyConfirmation(order,env);
+ const issued=await manageToken(env,order.id,"issue");
+ if(!/^[a-f0-9]{64}$/.test(issued?.token||""))return {state:"unavailable"};
+ const manageUrl="https://brickecu.com/manage-order"+(sandbox?"-test":"")+"#"+order.id+"."+issued.token;
+ return notifyConfirmation({...order,manageUrl},env);
+}
+function customerView(order,eligible,locked=false,review=""){
+ return {test:!providerLive,reference:order.reference,product:order.product,total:order.total,currency:order.currency,fulfillment:order.fulfillment,carrier:order.carrier,tracking:order.tracking,refundStatus:order.refundStatus||"",canCancel:eligible,underReview:locked,review};
+}
+async function customerManage(request,env,stripeFetch){
+ if(request.method!=="POST")return json({error:"Method not allowed"},405);
+ if(new URL(request.url).origin!=="https://brickecu.com"||request.headers.get("origin")!=="https://brickecu.com")return json({error:"Origin not allowed"},403);
+ if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||""))return json({error:"JSON required"},415);
+ // Use the existing rate-limit binding with a separate key namespace.
+ const limiter=env.CHECKOUT_QUOTE_LIMIT;
+ if(typeof limiter?.limit!=="function")return json({error:"Order portal temporarily unavailable."},503);
+ try{const result=await limiter.limit({key:"manage:"+ (request.headers.get("cf-connecting-ip")||"unknown")});if(result?.success!==true)return json({error:"Too many requests or service unavailable. Try again shortly."},result?.success===false?429:503);}catch{return json({error:"Order portal temporarily unavailable."},503);}
+ let input;try{input=await readSmallJson(request);}catch{return json({error:"Invalid request"},400);}
+ if(!input||!["view","cancel"].includes(input.action)||!validSessionId(input.id)||typeof input.token!=="string"||!/^[a-f0-9]{64}$/.test(input.token)||input.action==="cancel"&&input.confirm!==true)return json({error:"Invalid order link or request."},400);
+ const access=await manageToken(env,input.id,"verify",input.token);
+ if(access?.ok!==true)return json({error:"This order link is invalid or unavailable."},403);
+ const key=keyFor(env);if(!key)return json({error:"Order portal temporarily unavailable."},503);
+ try{
+  const session=await stripeRead(stripeFetch,key,"checkout/sessions/"+encodeURIComponent(input.id));
+  const order=adminOrder(session,env.ORDER_ACCESS_EMAIL);
+  if(!order||session.id!==input.id)return json({error:"Order unavailable."},404);
+  const review=order.fulfillment==="cancelled"?null:await paymentReview(session,stripeFetch,key,true);
+  const eligible=order.state==="paid"&&["ready_to_pack","packed"].includes(order.fulfillment)&&!order.carrier&&!order.tracking&&!access.locked&&review?.state==="clear"&&env.LIVE_REFUNDS_ENABLED==="true"&&!!refundKey(env);
+  if(input.action==="view")return json(customerView(order,eligible,!!access.locked,review?.state==="refunded"?"A refund has been detected; contact Brick ECU if the order status has not updated.":""));
+  if(!eligible)return json({error:"This order cannot be cancelled online. It may be shipped, already refunded, or under review. Contact Brick ECU."},409);
+  const response=await cancelOrder({id:input.id,reference:order.reference,confirm:true},env,stripeFetch,key,true);
+  if(!response.ok)return json({error:"Cancellation could not be confirmed. Do not submit another refund; contact Brick ECU if the order is under review."},response.status);
+  const result=await response.json();
+  if(!result.order||result.order.fulfillment!=="cancelled")return json({error:"Cancellation status unavailable. Contact Brick ECU."},502);
+  return json(customerView(result.order,false));
+ }catch{return json({error:"Order service unavailable. Try again or contact Brick ECU."},502);}
 }
 async function adminOrders(request,env,stripeFetch){
  if(request.method!=="POST")return json({error:"Method not allowed"},405);
@@ -316,7 +366,7 @@ async function adminOrders(request,env,stripeFetch){
    const order=adminOrder(session,env.ORDER_ACCESS_EMAIL);
    if(session.id!==input.id||!order)return json({error:"A paid order is required"},409);
    const review=await paymentReview(session,stripeFetch,key);if(review.state!=="clear")return json({error:"Notification blocked: "+review.reason},409);
-   return json({test:!providerLive,notification:await notifyConfirmation(order,env),...(live?{merchantNotification:await notifyMerchantOrder(order,env)}:{})});
+   return json({test:!providerLive,notification:await customerConfirmation(order,env),...(live?{merchantNotification:await notifyMerchantOrder(order,env)}:{})});
   }
   if(input?.action==="packing_email"){
    if(!validSessionId(input.id))return json({error:"Invalid order reference"},400);
@@ -366,6 +416,7 @@ async function adminOrders(request,env,stripeFetch){
 
 async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetch(url,init),accessFetch=(url,init)=>globalThis.fetch(url,init),carrierFetch=(url,init)=>globalThis.fetch(url,init)) {
   const url=new URL(request.url);
+  if(live&&url.pathname===prefix+"/manage")return customerManage(request,env,stripeFetch);
   if(sandbox){
    const p=url.pathname;
    if(p===prefix+"/webhook"&&url.origin==="https://brickecu.com")return orderWebhook(request,env,stripeFetch);
@@ -485,6 +536,11 @@ export async function handleRequest(request,env,stripeFetch,accessFetch,carrierF
 // Production entry point never dispatches to test checkout or test order management.
 export async function productionRequest(request,env,stripeFetch,accessFetch,carrierFetch){
  const url=new URL(request.url),path=url.pathname;
+ if(["/manage-order","/manage-order-test","/manage-order.js"].includes(path)){
+  if(url.origin!=="https://brickecu.com"||!["GET","HEAD"].includes(request.method)||path==="/manage-order-test"&&env.SANDBOX_ENABLED!=="true")return json({error:"Not found"},404);
+  const script=path.endsWith(".js");
+  return new Response(request.method==="HEAD"?null:script?customerOrderScript:customerOrderPage,{headers:{"content-type":script?"text/javascript; charset=utf-8":"text/html; charset=utf-8","cache-control":"private, no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex, nofollow","referrer-policy":"no-referrer","content-security-policy":"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"}});
+ }
  if(url.origin===ORDER_ORIGIN&&path==="/sandbox/"){
   return new Response(null,{status:307,headers:{location:ORDER_ORIGIN+"/sandbox","cache-control":"no-store"}});
  }
