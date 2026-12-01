@@ -17,8 +17,9 @@ const approvedRates=env=>{
   const out=Object.create(null);
   for(const [country,rates] of Object.entries(raw)){
    if(!/^[A-Z]{2}$/.test(country)||!rates||typeof rates!=="object"||Array.isArray(rates))continue;
-   if(!Object.keys(PRODUCTS).every(p=>Number.isSafeInteger(rates[p])&&rates[p]>0&&rates[p]<=1000000))continue;
-   out[country]=Object.fromEntries(Object.keys(PRODUCTS).map(p=>[p,rates[p]]));
+   const entries=Object.entries(rates);
+   if(!entries.length||!entries.every(([p,n])=>Object.hasOwn(PRODUCTS,p)&&Number.isSafeInteger(n)&&n>0&&n<=1000000))continue;
+   out[country]=Object.fromEntries(entries);
   }
   return out;
  }catch{return {};}
@@ -40,14 +41,14 @@ const ORIGINS = new Set(["https://brickecu.com","https://www.brickecu.com"]);
 const STRIPE_VERSION = "2026-11-18.endive";
 function quote(product,country,env={}) {
   if(typeof product!=="string"||!Object.hasOwn(PRODUCTS,product)||typeof country!=="string") return null;
-  if(live){const rates=approvedRates(env);if(!allowedCountries(env).has(country)||!Object.hasOwn(rates,country))return null;const p=PRODUCTS[product];return {name:p.name,amount:p.amount,shipping:rates[country][product],region:country};}
+  if(live){const rates=approvedRates(env);if(!allowedCountries(env).has(country)||!Object.hasOwn(rates,country)||!Object.hasOwn(rates[country],product))return null;const p=PRODUCTS[product];return {name:p.name,amount:p.amount,shipping:rates[country][product],region:country};}
   const index=REGIONS.findIndex(r=>r.codes.includes(country));
   if(index<0) return null;
   const p=PRODUCTS[product];
   return {name:p.name,amount:p.amount,shipping:p.shipping[index],region:REGIONS[index].label};
 }
 function options(env) {
-  return {test:!live,...(live?{available:available(env)}:{}),products:Object.entries(PRODUCTS).map(([id,p])=>({id,name:p.name,amount:p.amount})),
+  return {test:!live,...(live?{available:available(env)}:{}),products:Object.entries(PRODUCTS).filter(([id])=>!live||[...allowedCountries(env)].some(country=>Object.hasOwn(approvedRates(env)[country],id))).map(([id,p])=>({id,name:p.name,amount:p.amount})),
     regions:live?[...allowedCountries(env)].sort().map(country=>({label:country,codes:[country],shipping:approvedRates(env)[country]})):REGIONS.map((r,index)=>({label:r.label,codes:r.codes,shipping:Object.fromEntries(Object.entries(PRODUCTS).map(([id,p])=>[id,p.shipping[index]]))}))};
 }
 function checkoutParams(product,country,origin,env={}) {
@@ -199,7 +200,21 @@ async function adminOrders(request,env,stripeFetch){
  if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||""))return json({error:"JSON required"},415);
  let input;try{input=await readSmallJson(request);}catch{return json({error:"Invalid request"},400);}
  if(input?.action==="gmail_status")return json({test:!live,configured:gmailConfigured(env)&&!!env.SHIPPING_NOTIFICATIONS,storage:!!env.SHIPPING_NOTIFICATIONS,health:await gmailHealth(env)});
- if(live&&input?.action==="preflight")return json({test:false,checks:launchChecks(env),available:available(env)});
+ if(live&&input?.action==="preflight")return json({test:false,checks:launchChecks(env),available:available(env),shippingDraft:approvedRates(env)});
+ if(live&&input?.action==="connection_check"){
+   const stripeKey=keyFor(env),secret=webhookSecret(env);
+   const checkStripe=async()=>{if(!stripeKey)return "missing";try{const list=await stripeRead(stripeFetch,stripeKey,"checkout/sessions?limit=1");return Array.isArray(list.data)?"connected":"unexpected_response";}catch{return "failed";}};
+   const checkSignature=async()=>{if(typeof secret!=="string"||!secret.startsWith("whsec_"))return "missing";try{
+     const body=JSON.stringify({livemode:true,type:"brick.internal.signature_check"}),ts=String(Math.floor(Date.now()/1000)),enc=new TextEncoder();
+     const k=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+     const signature=Array.from(new Uint8Array(await crypto.subtle.sign("HMAC",k,enc.encode(ts+"."+body))),b=>b.toString(16).padStart(2,"0")).join("");
+     const req=s=>new Request("https://brickecu.com/api/checkout-live/webhook",{method:"POST",headers:{"stripe-signature":"t="+ts+",v1="+s},body});
+     const good=await signedEvent(req(signature),secret),bad=await signedEvent(req("0".repeat(64)),secret);
+     return good?.type==="brick.internal.signature_check"&&!bad?"local_signature_ok":"failed";
+   }catch{return "failed";}};
+   const [stripe,gmail,webhookSignature]=await Promise.all([checkStripe(),gmailHealth(env),checkSignature()]);
+   return json({stripe,gmail,webhookSignature,notificationStorage:!!env.SHIPPING_NOTIFICATIONS,providerDeliveryVerified:env.LIVE_WEBHOOK_VERIFIED==="true"});
+ }
  const key=keyFor(env);if(!key)return json({error:live?"Live Stripe is not connected yet. No live orders can be retrieved.":"Test key missing"},503);
  try{
   if(input?.action==="list"){

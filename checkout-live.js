@@ -28,7 +28,7 @@
   retry.addEventListener("click",verify);await verify();return;
  }
  if(result==="cancelled")status.textContent="Checkout cancelled.";
- function update(){requestId=null;const p=data.products.find(x=>x.id===product.value),region=data.regions.find(x=>x.codes.includes(country.value));if(!p||!region){total.textContent="Choose a destination";submit.disabled=true;return;}const shipping=region.shipping[p.id];total.textContent="Product "+money.format(p.amount/100)+" + shipping "+money.format(shipping/100)+" = "+money.format((p.amount+shipping)/100)+" (before applicable tax)";submit.disabled=busy;}
+ function update(){requestId=null;const p=data.products.find(x=>x.id===product.value),region=data.regions.find(x=>x.codes.includes(country.value));if(!p||!region){total.textContent="Choose a destination";submit.disabled=true;return;}const shipping=region.shipping[p.id];if(!Number.isSafeInteger(shipping)||shipping<=0){total.textContent="Request a shipping quote for this product and destination.";submit.disabled=true;return;}total.textContent="Product "+money.format(p.amount/100)+" + shipping "+money.format(shipping/100)+" = "+money.format((p.amount+shipping)/100)+" (before applicable tax)";submit.disabled=busy;}
  try {
   const response=await fetch("/api/checkout-live/options",{cache:"no-store"});if(!response.ok)throw Error();data=await response.json();if(data.test!==false)throw Error();if(!data.available){status.textContent="Online orders are not open yet.";return;}
   for(const p of data.products)product.add(new Option(p.name,p.id));
@@ -37,7 +37,7 @@
   product.disabled=country.disabled=false;update();
  }catch{status.textContent="Checkout is temporarily unavailable.";return;}
  product.addEventListener("change",update);country.addEventListener("change",update);
- form.addEventListener("submit",async e=>{e.preventDefault();if(busy)return;busy=true;submit.disabled=true;product.disabled=country.disabled=true;status.textContent="Opening secure Stripe checkout…";requestId=requestId||crypto.randomUUID();
+ form.addEventListener("submit",async e=>{e.preventDefault();if(busy||submit.disabled)return;busy=true;submit.disabled=true;product.disabled=country.disabled=true;status.textContent="Opening secure Stripe checkout…";requestId=requestId||crypto.randomUUID();
  try {const response=await fetch("/api/checkout-live/session",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({product:product.value,country:country.value,requestId})});const reply=await response.json();if(!response.ok||reply.test!==false)throw Error(reply.error||"Checkout unavailable");const url=new URL(reply.url);if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com"||url.port||url.username||url.password)throw Error("Unexpected checkout destination");location.assign(url.href);}
  catch(e){status.textContent=e.message;busy=false;submit.disabled=false;product.disabled=country.disabled=false;}
  });
