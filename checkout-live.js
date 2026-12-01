@@ -26,7 +26,7 @@
      const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=label;dd.textContent=value;details.append(dt,dd);
     }
     details.hidden=false;retry.hidden=order.state==="paid"||order.state==="cancelled";
-    if(order.state==="paid"){try{const submitted=JSON.parse(sessionStorage.getItem(cartKey+"-submitted")||"null");if(submitted&&JSON.stringify(loadCart())===JSON.stringify(submitted))localStorage.removeItem(cartKey);sessionStorage.removeItem(cartKey+"-submitted");}catch{}}
+    if(order.state==="paid"){try{const submitted=JSON.parse(sessionStorage.getItem(cartKey+"-submitted")||"null");const signature=x=>JSON.stringify(Object.keys(x||{}).sort().map(k=>[k,x[k]]));const purchased=Object.fromEntries((order.items||[]).map(x=>[x.id,x.quantity]));if(submitted&&signature(submitted)===signature(purchased)&&signature(loadCart())===signature(submitted))localStorage.removeItem(cartKey);sessionStorage.removeItem(cartKey+"-submitted");}catch{}}
    }catch(e){heading.textContent="Payment verification unavailable";message.textContent=e.message;retry.hidden=false;}
   }
   retry.addEventListener("click",verify);await verify();return;
@@ -65,7 +65,7 @@
  }catch{status.textContent="Checkout is temporarily unavailable.";return;}
  country.addEventListener("change",update);postal.addEventListener("input",update);quoteButton.addEventListener("click",getQuote);
  form.addEventListener("submit",async e=>{e.preventDefault();if(busy||submit.disabled||country.value!=="CA"&&!quote)return;busy=true;submit.disabled=true;country.disabled=postal.disabled=quoteButton.disabled=true;status.textContent="Opening secure Stripe checkout…";requestId=requestId||crypto.randomUUID();
- try {const response=await fetch("/api/checkout-live/session",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({items,country:country.value,requestId,...(country.value==="CA"?{}:{postal:country.value==="US"?postal.value.trim():"",service:quote.service,shipping:quote.shipping})})});const reply=await response.json();if(!response.ok||reply.test!==false){if(reply.code==="quote_changed"){quote=null;requestId=null;}throw Error(reply.error||"Checkout unavailable");}const url=new URL(reply.url);if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com"||url.port||url.username||url.password)throw Error("Unexpected checkout destination");try{sessionStorage.setItem(cartKey+"-submitted",JSON.stringify(loadCart()));}catch{}location.assign(url.href);}
+ try {const response=await fetch("/api/checkout-live/session",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({items,country:country.value,requestId,...(country.value==="CA"?{}:{postal:country.value==="US"?postal.value.trim():"",service:quote.service,shipping:quote.shipping})})});const reply=await response.json();if(!response.ok||reply.test!==false){if(reply.code==="quote_changed"){quote=null;requestId=null;}throw Error(reply.error||"Checkout unavailable");}const url=new URL(reply.url);if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com"||url.port||url.username||url.password)throw Error("Unexpected checkout destination");try{sessionStorage.setItem(cartKey+"-submitted",JSON.stringify(items));}catch{}location.assign(url.href);}
  catch(e){status.textContent=e.message;busy=false;submit.disabled=!itemRows().length||country.value!=="CA"&&!quote;country.disabled=postal.disabled=quoteButton.disabled=false;}
  });
 })();
