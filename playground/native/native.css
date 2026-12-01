@@ -159,3 +159,32 @@ main{max-width:1540px;padding:24px clamp(12px,3vw,36px)}
 #setup-panel{padding:12px;min-width:0}#setup-panel h2{margin:0 0 5px;font-size:.85rem;color:var(--ice);text-transform:uppercase;letter-spacing:.08em}.setup-help{font-size:.75rem;line-height:1.45;margin:0 0 10px;color:#c9d8e7;overflow-wrap:anywhere}.setup-grid{padding:0;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.file-slot{grid-column:1/-1}.file-slot span{overflow-wrap:anywhere;line-height:1.4}#tune-status{grid-column:1/-1}.kiosk-launch{display:flex;flex-direction:column}#demo{order:2}#setup-panel{order:1}.kiosk-bar{grid-template-columns:minmax(0,1fr) minmax(320px,500px);align-items:start}#map-help{margin:6px 0;text-align:left;line-height:1.4}@media(max-width:760px){.kiosk-bar{grid-template-columns:minmax(0,1fr)}}@media(max-width:420px){.setup-grid{grid-template-columns:minmax(0,1fr)}}
 
 .upper-display{position:relative}#intro-overlay[hidden]{display:none!important}#intro-overlay{position:absolute;inset:0;background:#000;z-index:2}#intro-video{display:block;width:100%;height:100%;object-fit:contain}#intro-skip{position:absolute;right:5px;bottom:5px;border-radius:4px;padding:5px 8px;background:#111c;color:#fff;font-size:.7rem}
+
+/* Nightfall: match the storefront, without recolouring the native guest screens. */
+:root{--accent:#9ddd35;--ice:#b2e975;--nf-edge:#496450;--nf-panel:#0c1718;background:#080f11;color:#e5e8e5;font-family:"Segoe UI",Arial,sans-serif}
+body{background:#080f11;color:#e5e8e5}
+a,.kiosk-header .back-link{color:#b2e975}
+.kiosk-header{background:#080f11;border-bottom:1px solid #86ba36;box-shadow:none}
+.kiosk-brand{font:900 italic 1.05rem/1.2 Arial,sans-serif;letter-spacing:-.025em;color:#e5e8e5}
+.kiosk-brand b{color:var(--accent)}.kiosk-brand small{font:600 .58rem/1.3 Consolas,monospace;letter-spacing:.12em;color:#b5c0ba;margin-top:4px}
+.brand-mark{width:34px;height:20px;background:repeating-linear-gradient(115deg,transparent 0 6%,#9ddd35 6% 24%,transparent 24% 34%);border:0;border-radius:0;box-shadow:none;color:transparent;flex-shrink:0}
+.kiosk-bar{background:linear-gradient(110deg,#13211f,#0c1718 62%);border:1px solid var(--nf-edge);border-radius:4px;box-shadow:none;gap:24px}
+.kiosk-heading h1{color:#e5e8e5;text-shadow:none;letter-spacing:-.045em}
+.kiosk-heading .eyebrow,.stim-head .eyebrow,#setup-panel h2{color:var(--accent)}
+#demo{background:var(--accent);color:#091108;border:1px solid var(--accent);border-radius:3px;box-shadow:none}
+#demo:hover:not(:disabled){background:#b7ef65}#demo:disabled{background:#17241f;border-color:var(--nf-edge);color:#a0ada4}
+#setup-panel,.drive-workspace .engine-stim,.file-slot,.stim-channel,.diagnostics,.keyboard-guide,details{background:var(--nf-panel);border:1px solid var(--nf-edge);border-radius:4px;box-shadow:none}
+.file-slot,.stim-channel{background:#13201d;border-color:#344d40}
+#fullscreen,.file-slot input::file-selector-button,.quality-label select,.table-jump select,.drive-mode select,.stim-bindings select,.mixture-settings input,.stim-actions button,.drive-mode button,.table-jump button{background:#16251e;border:1px solid var(--nf-edge);color:#e5e8e5;border-radius:3px}
+.stim-actions button:hover,.drive-mode button:hover,.table-jump button:hover,.drive-mode button[aria-pressed=true]{background:var(--accent);color:#091108;border-color:var(--accent)}
+.stim-channel output,#native-trace,#stim-clock,.stim-readback div{color:#b2e975}
+#native-trace{background:#101c18;border-left:3px solid var(--accent)}
+.stim-channel input,.stim-toggle input{accent-color:var(--accent)}
+.setup-help,.file-slot span,#tune-status,#game-status,.help,footer,.stim-head p,#stim-status,.keyboard-guide,.table-jump label,.mixture-settings span,.mixture-derived,.diagnostics{color:#b5c0ba}
+.lid,.shell{background:linear-gradient(155deg,#414a49,#252e2d 28%,#151e1e 70%,#0c1414);border-color:#53615c;box-shadow:inset 0 1px 1px #9aa9a577,0 6px 14px #0007}
+.hinge{background:linear-gradient(#151c1b,#535e59 35%,#252f2d 65%,#101716);border-color:#4c5852}
+.console button{background:linear-gradient(#394541,#202b29);border-color:#586d61;color:#e5e8e5}
+.console button.pressed,.console button:active,.console #shoulder-combo[data-held=true]{background:var(--accent);border-color:var(--accent);color:#091108}
+.stim-readback{border-color:#344d40}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #b7ef65;outline-offset:3px}
+@media(max-width:620px){.kiosk-brand{font-size:.83rem}.brand-mark{width:24px;height:15px}.kiosk-bar{gap:12px}}
