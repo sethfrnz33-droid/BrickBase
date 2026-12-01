@@ -45,10 +45,11 @@ export class ShippingNotification {
   if(request.method!=="POST")return Response.json({state:"unavailable"},{status:405});
   const order=await request.json();
   if(new URL(request.url).pathname==="/mutation"){
-   if(!["begin","finish"].includes(order.action)||typeof order.token!=="string"||!/^[0-9a-f-]{36}$/i.test(order.token))return Response.json({ok:false});
+   if(!["begin","finish","resume_sandbox"].includes(order.action)||typeof order.token!=="string"||!/^[0-9a-f-]{36}$/i.test(order.token))return Response.json({ok:false});
    const ok=await this.ctx.storage.transaction(async tx=>{
     const prior=await tx.get("order_mutation");
     if(order.action==="begin"){if(prior)return false;await tx.put("order_mutation",{token:order.token});return true;}
+    if(order.action==="resume_sandbox"){if(prior?.hold!==true)return false;await tx.put("order_mutation",{token:order.token});return true;}
     if(prior?.token!==order.token)return false;
     if(order.hold===true)await tx.put("order_mutation",{token:order.token,hold:true});else await tx.delete("order_mutation");
     return true;
