@@ -1,9 +1,9 @@
 import {canadaPostHealth,storeShippingQuote,domesticRates} from "./canadapost-health.mjs";
-import {gmailConfigured,gmailHealth,notifyShipping,notifyPacking,notifyConfirmation,notificationStatus} from "./gmail-notifications.mjs";
+import {gmailConfigured,gmailHealth,notifyShipping,notifyPacking,notifyConfirmation,notifyRefundOwner,notifyRefundCustomer,notificationStatus} from "./gmail-notifications.mjs";
 export {ShippingNotification} from "./gmail-notifications.mjs";
 import {ORDER_ORIGIN,orderAccessResult} from "./order-access.mjs";
 import {deskHtml,deskJs,deskCss,liveDeskHtml,liveDeskJs} from "./order-desk-assets.mjs";
-const LIVE_BUILD = "checkout-rate-limit-v1";
+const LIVE_BUILD = "owner-refund-v1";
 const JSON_HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex"};
 const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
 // Separate test and live credentials, APIs, webhooks and dashboards. Live creation fails closed.
@@ -118,7 +118,7 @@ function orderDetails(s){
   let amount=q.amount,shipping=q.shipping,tax=0;
   if(live){if(s.metadata.brick_checkout_version!=="1"||!/^\d{1,8}$/.test(s.metadata.brick_subtotal||"")||!/^\d{1,8}$/.test(s.metadata.brick_shipping||"")||!["stripe_tax","no_collection_confirmed"].includes(s.metadata.brick_tax_mode))return null;amount=Number(s.metadata.brick_subtotal);shipping=Number(s.metadata.brick_shipping);tax=s.total_details?.amount_tax;if(amount<=0||!Number.isSafeInteger(tax)||tax<0||s.total_details?.amount_discount!==0)return null;if(s.metadata.brick_tax_mode==="no_collection_confirmed"&&(tax!==0||s.automatic_tax?.enabled!==false))return null;if(s.metadata.brick_tax_mode==="stripe_tax"&&(s.automatic_tax?.enabled!==true||(s.status==="complete"&&s.automatic_tax?.status!=="complete")))return null;if(s.status==="complete"&&s.payment_status==="paid"){const address=(s.collected_information?.shipping_details||s.shipping_details)?.address;if(address?.country!==s.metadata.shipping_country||!address.line1||!s.customer_details?.email||s.consent?.terms_of_service!=="accepted")return null;}}
   if(!Number.isSafeInteger(s.amount_subtotal)||!Number.isSafeInteger(s.amount_total)||!Number.isSafeInteger(s.total_details?.amount_shipping)||s.amount_subtotal!==amount||s.total_details.amount_shipping!==shipping||s.amount_total!==amount+shipping+tax)return null;
-  return {reference:"BE-"+s.id.slice(-12).toUpperCase(),product:q.name,subtotal:s.amount_subtotal,shipping:s.total_details.amount_shipping,...(live?{tax,shippingReview:!!shippingMismatch(s),shippingService:s.metadata.brick_shipping_service||""}:{}),total:s.amount_total,currency:s.currency,country:s.metadata.shipping_country,state:s.status==="complete"&&s.payment_status==="paid"?"paid":s.status==="expired"?"expired":s.status==="complete"?"pending":"incomplete",test:!live};
+  return {reference:"BE-"+s.id.slice(-12).toUpperCase(),product:q.name,subtotal:s.amount_subtotal,shipping:s.total_details.amount_shipping,...(live?{tax,shippingReview:!!shippingMismatch(s),shippingService:s.metadata.brick_shipping_service||""}:{}),total:s.amount_total,currency:s.currency,country:s.metadata.shipping_country,state:s.status==="complete"&&s.payment_status==="paid"?(live&&s.metadata.brick_fulfillment==="cancelled"?"cancelled":"paid"):s.status==="expired"?"expired":s.status==="complete"?"pending":"incomplete",test:!live};
 }
 async function stripeRead(stripeFetch,key,path){
   const response=await stripeFetch("https://api.stripe.com/v1/"+path,{method:"GET",redirect:"manual",headers:stripeHeaders(key),signal:AbortSignal.timeout(15000)});
@@ -191,13 +191,14 @@ async function orderWebhook(request,env,stripeFetch){
 
 function adminOrder(session){
  const order=orderDetails(session);
- if(!order||order.state!=="paid")return null;
+ if(!order||!["paid","cancelled"].includes(order.state))return null;
  const shipping=session.collected_information?.shipping_details||session.shipping_details||{};
  const address=shipping.address||{};
- return {...order,webhookVerified:session.metadata.brick_verified_paid==="1",id:session.id,created:session.created,customer:shipping.name||session.customer_details?.name||"",email:session.customer_details?.email||"",address:{line1:address.line1||"",line2:address.line2||"",city:address.city||"",state:address.state||"",postal_code:address.postal_code||"",country:address.country||""},fulfillment:["ready_to_pack","packed","shipped"].includes(session.metadata.brick_fulfillment)?session.metadata.brick_fulfillment:"ready_to_pack",carrier:session.metadata.brick_carrier||"",tracking:session.metadata.brick_tracking||""};
+ return {...order,webhookVerified:session.metadata.brick_verified_paid==="1",id:session.id,created:session.created,customer:shipping.name||session.customer_details?.name||"",email:session.customer_details?.email||"",address:{line1:address.line1||"",line2:address.line2||"",city:address.city||"",state:address.state||"",postal_code:address.postal_code||"",country:address.country||""},refundStatus:live?session.metadata.brick_refund_status||"":"",fulfillment:["ready_to_pack","packed","shipped","cancelled"].includes(session.metadata.brick_fulfillment)?session.metadata.brick_fulfillment:"ready_to_pack",carrier:session.metadata.brick_carrier||"",tracking:session.metadata.brick_tracking||""};
 }
-async function paymentReview(session,stripeFetch,key){
- if(live&&shippingMismatch(session))return {state:"review_required",reason:"Shipping ZIP differs from the quoted ZIP; hold fulfillment and arrange corrected shipping or refund."};
+async function paymentReview(session,stripeFetch,key,forRefund=false){
+ if(live&&session.metadata?.brick_fulfillment==="cancelled")return {state:"refunded",reason:"Order cancelled; do not dispatch"};
+ if(live&&!forRefund&&shippingMismatch(session))return {state:"review_required",reason:"Shipping ZIP differs from the quoted ZIP; hold fulfillment and arrange corrected shipping or refund."};
  const paymentId=typeof session.payment_intent==="string"?session.payment_intent:session.payment_intent?.id;
  if(typeof paymentId!=="string"||!/^pi_[A-Za-z0-9]+$/.test(paymentId))return {state:"review_required",reason:"PaymentIntent missing"};
  const intent=await stripeRead(stripeFetch,key,"payment_intents/"+encodeURIComponent(paymentId)+"?expand%5B%5D=latest_charge");
@@ -205,7 +206,42 @@ async function paymentReview(session,stripeFetch,key){
  if(intent.id!==paymentId||intent.livemode!==live||intent.status!=="succeeded"||intent.currency!=="cad"||intent.amount_received!==session.amount_total||!charge||typeof charge!=="object"||charge.livemode!==live||charge.payment_intent!==paymentId||charge.currency!=="cad"||charge.amount!==session.amount_total||charge.paid!==true||charge.captured!==true||!Number.isSafeInteger(charge.amount_refunded)||charge.amount_refunded<0||typeof charge.disputed!=="boolean"||typeof charge.refunded!=="boolean")return {state:"review_required",reason:"Payment or charge could not be verified"};
  if(charge.disputed)return {state:"disputed",reason:"Payment dispute flagged by Stripe"};
  if(charge.refunded||charge.amount_refunded>0)return {state:"refunded",reason:"Full or partial refund detected",amountRefunded:charge.amount_refunded};
- return {state:"clear",reason:"Paid and captured; no refund or dispute indicated by Stripe"};
+ return {state:"clear",reason:"Paid and captured; no refund or dispute indicated by Stripe",paymentId};
+}
+
+async function mutation(env,id,action,token,hold=false){
+ if(!env.SHIPPING_NOTIFICATIONS)return false;
+ try{
+  const stub=env.SHIPPING_NOTIFICATIONS.get(env.SHIPPING_NOTIFICATIONS.idFromName(id));
+  const res=await stub.fetch("https://shipping.internal/mutation",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action,token,hold})});
+  return res.ok&&(await res.json()).ok===true;
+ }catch{return false;}
+}
+const refundKey=env=>typeof env.STRIPE_REFUND_KEY==="string"&&/^rk_live_[A-Za-z0-9]+$/.test(env.STRIPE_REFUND_KEY.trim())?env.STRIPE_REFUND_KEY.trim():null;
+async function cancelOrder(input,env,stripeFetch,key){
+ if(!validSessionId(input.id)||input.confirm!==true||typeof input.reference!=="string")return json({error:"Verified cancellation and order reference required."},400);
+ const rk=refundKey(env);if(env.LIVE_REFUNDS_ENABLED!=="true"||!rk)return json({error:"Refund automation is not enabled."},503);
+ const token=crypto.randomUUID();
+ if(!await mutation(env,input.id,"begin",token))return json({error:"Order locked for another operation or manual reconciliation."},409);
+ let hold=false;
+ try{
+  const session=await stripeRead(stripeFetch,key,"checkout/sessions/"+encodeURIComponent(input.id)),order=adminOrder(session);
+  if(!order||session.id!==input.id||order.reference!==input.reference)return json({error:"Order not verified."},404);
+  if(order.state!=="paid"||!["ready_to_pack","packed"].includes(order.fulfillment)||order.tracking||order.carrier)return json({error:"Order not eligible for automatic pre-dispatch refund; review manually."},409);
+  const review=await paymentReview(session,stripeFetch,key,true);
+  if(review.state!=="clear")return json({error:"Refund blocked: "+review.reason},409);
+  hold=true;
+  const response=await stripeFetch("https://api.stripe.com/v1/refunds",{method:"POST",redirect:"manual",headers:{...stripeHeaders(rk),"content-type":"application/x-www-form-urlencoded","idempotency-key":"brick-cancel-"+input.id},body:new URLSearchParams({payment_intent:review.paymentId,amount:String(order.total),reason:"requested_by_customer","metadata[brick_order_reference]":order.reference}),signal:AbortSignal.timeout(15000)});
+  if(!response.ok)return json({error:"Refund response not confirmed; order locked. Review Stripe."},502);
+  const refund=await response.json();
+  if(!/^re_[A-Za-z0-9]+$/.test(refund?.id||"")||refund.amount!==order.total||refund.currency!=="cad"||refund.payment_intent!==review.paymentId||!["pending","succeeded"].includes(refund.status))return json({error:"Refund outcome requires manual review; order locked."},502);
+  const updated=await stripeFetch("https://api.stripe.com/v1/checkout/sessions/"+encodeURIComponent(input.id),{method:"POST",redirect:"manual",headers:{...stripeHeaders(key),"content-type":"application/x-www-form-urlencoded","idempotency-key":"brick-cancel-record-"+input.id},body:new URLSearchParams({"metadata[brick_fulfillment]":"cancelled","metadata[brick_refund_id]":refund.id,"metadata[brick_refund_status]":refund.status}),signal:AbortSignal.timeout(15000)});
+  if(!updated.ok)return json({error:"Refund submitted but order record update failed. Order locked; reconcile in Stripe."},502);
+  const result=adminOrder(await updated.json());if(!result||result.id!==input.id||result.fulfillment!=="cancelled")return json({error:"Refund submitted; order record requires reconciliation."},502);
+  const [owner,customer]=await Promise.all([notifyRefundOwner(result,env),notifyRefundCustomer(result,env)]);
+  return json({test:false,order:result,refundStatus:refund.status,notifications:{owner,customer}});
+ }catch{return json({error:hold?"Refund outcome uncertain; order locked. Review Stripe.":"Unable to verify order; no refund submitted."},502);}
+ finally{await mutation(env,input.id,"finish",token,hold);}
 }
 async function adminOrders(request,env,stripeFetch){
  if(request.method!=="POST")return json({error:"Method not allowed"},405);
@@ -214,7 +250,7 @@ async function adminOrders(request,env,stripeFetch){
  if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||""))return json({error:"JSON required"},415);
  let input;try{input=await readSmallJson(request);}catch{return json({error:"Invalid request"},400);}
  if(input?.action==="gmail_status")return json({test:!live,configured:gmailConfigured(env)&&!!env.SHIPPING_NOTIFICATIONS,storage:!!env.SHIPPING_NOTIFICATIONS,health:await gmailHealth(env)});
- if(live&&input?.action==="preflight")return json({test:false,checks:launchChecks(env),available:available(env),shippingDraft:approvedRates(env),build:LIVE_BUILD,deployment:env.CF_VERSION_METADATA?.id??null});
+ if(live&&input?.action==="preflight")return json({test:false,refundReady:env.LIVE_REFUNDS_ENABLED==="true"&&!!refundKey(env),checks:launchChecks(env),available:available(env),shippingDraft:approvedRates(env),build:LIVE_BUILD,deployment:env.CF_VERSION_METADATA?.id??null});
  if(live&&input?.action==="canadapost_check")return json({test:false,canadaPost:await canadaPostHealth(env)});
  if(live&&input?.action==="canadapost_rate_preview")return json({test:false,preview:await storeShippingQuote(input,env)});
  if(live&&input?.action==="connection_check"){
@@ -233,6 +269,7 @@ async function adminOrders(request,env,stripeFetch){
  }
  const key=keyFor(env);if(!key)return json({error:live?"Live Stripe is not connected yet. No live orders can be retrieved.":"Test key missing"},503);
  try{
+  if(live&&input?.action==="cancel_order")return cancelOrder(input,env,stripeFetch,key);
   if(input?.action==="list"){
    if(input.cursor&&!validSessionId(input.cursor))return json({error:"Invalid cursor"},400);
    const query=new URLSearchParams({limit:"50",status:"complete"});
@@ -280,14 +317,22 @@ async function adminOrders(request,env,stripeFetch){
   if(input?.action==="update"){
    if(!validSessionId(input.id)||!["ready_to_pack","packed","shipped"].includes(input.fulfillment)||typeof input.carrier!=="string"||typeof input.tracking!=="string"||input.carrier.length>80||input.tracking.length>120||/[\r\n]/.test(input.carrier+input.tracking))return json({error:"Invalid shipping details"},400);
    if(input.fulfillment==="shipped"&&(!input.carrier.trim()||!input.tracking.trim()))return json({error:"Carrier and tracking number required"},400);
+   const token=live?crypto.randomUUID():null;
+   if(live&&!await mutation(env,input.id,"begin",token))return json({error:"Order locked; reconcile before fulfillment."},409);
+   let hold=false;try{
    const session=await stripeRead(stripeFetch,key,"checkout/sessions/"+encodeURIComponent(input.id));
-   if(session.id!==input.id||!adminOrder(session))return json({error:live?"No verified paid order":"No verified paid test order"},404);
+   const current=adminOrder(session);
+   if(session.id!==input.id||!current)return json({error:live?"No verified paid order":"No verified paid test order"},404);
+   if(live&&(current.state!=="paid"||current.fulfillment==="cancelled"||current.fulfillment==="shipped"&&input.fulfillment!=="shipped"))return json({error:"Cancelled or shipped orders cannot be reopened."},409);
    if(input.fulfillment==="packed"||input.fulfillment==="shipped"){const review=await paymentReview(session,stripeFetch,key);if(review.state!=="clear")return json({error:"Fulfillment blocked: "+review.reason},409);}
+   hold=live;
    const response=await stripeFetch("https://api.stripe.com/v1/checkout/sessions/"+encodeURIComponent(input.id),{method:"POST",redirect:"manual",headers:{...stripeHeaders(key),"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({"metadata[brick_fulfillment]":input.fulfillment,"metadata[brick_carrier]":input.carrier.trim(),"metadata[brick_tracking]":input.tracking.trim()}),signal:AbortSignal.timeout(15000)});
    if(!response.ok)throw Error("update");
-   const updated=adminOrder(await response.json());if(!updated)throw Error("update response");
+   const updated=adminOrder(await response.json());if(!updated||updated.id!==input.id||updated.fulfillment!==input.fulfillment)throw Error("update response");
+   hold=false;
    const notification=updated.fulfillment==="shipped"?await notifyShipping(updated,env):updated.fulfillment==="packed"?await notifyPacking(updated,env):null;
    return json({test:!live,order:updated,notification});
+   }finally{if(live)await mutation(env,input.id,"finish",token,hold);}
   }
   return json({error:"Invalid action"},400);
  }catch{return json({error:"Stripe order service unavailable. Check permissions and try again."},502);}
