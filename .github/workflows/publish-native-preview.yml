@@ -1,0 +1,57 @@
+name: Publish verified native 3DS preview
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful BrickOS native website preview workflow run ID
+        required: true
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: publish-native-preview
+  cancel-in-progress: false
+jobs:
+  verify-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download native emulator package from private source
+        env:
+          GH_TOKEN: ${{ secrets.BRICKOS_ARTIFACT_READ_TOKEN }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          test -n "$GH_TOKEN" || { echo "Configure BRICKOS_ARTIFACT_READ_TOKEN with read-only Actions access to BrickOS"; exit 1; }
+          gh run view "$RUN_ID" -R sethfrnz33-droid/BrickOS --json conclusion --jq '.conclusion' | grep -qx success
+          mkdir -p "$RUNNER_TEMP/native-artifact"
+          gh run download "$RUN_ID" -R sethfrnz33-droid/BrickOS -n BrickTunerSuite-native-website -D "$RUNNER_TEMP/native-artifact"
+          node --input-type=module -e 'import fs from "node:fs";const p=process.env.RUNNER_TEMP+"/native-artifact";const m=JSON.parse(fs.readFileSync(p+"/manifest.json"));if(!m.ready||!m.offlineOnly||m.emulatorCommit!=="6b6285edbf145073247a43fd7cbe7ad1497e483f"||!/^[0-9a-f]{40}$/.test(m.sourceCommit))throw Error("Unverified manifest");for(const f of ["gaemboy3ds.js","gaemboy3ds.wasm","homebrew/BrickTunerSuite.3dsx"])if(!fs.statSync(p+"/"+f).size||fs.statSync(p+"/"+f).size>25*1024*1024)throw Error(f);if(fs.readFileSync(p+"/homebrew/BrickTunerSuite.3dsx").subarray(0,4).toString()!=="3DSX")throw Error("Invalid native guest");'
+          rm -rf playground/native
+          cp -a "$RUNNER_TEMP/native-artifact" playground/native
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Boot the actual native emulator in Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+          node scripts/native-preview-smoke.mjs .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-emulator-smoke
+          path: native-preview-smoke.png
+          if-no-files-found: ignore
+      - name: Publish only verified compiled assets
+        run: |
+          git config user.name "BrickOS preview builder"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A playground/native
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish verified native Brick Tuner Suite emulator"
+          git push origin HEAD:main

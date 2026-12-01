@@ -1,0 +1,37 @@
+import { chromium } from 'playwright';
+import { createServer } from 'node:http';
+import { readFile,stat } from 'node:fs/promises';
+import { resolve,extname,sep } from 'node:path';
+import assert from 'node:assert/strict';
+const root=resolve(process.argv[2]||'.');
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.wasm':'application/wasm','.json':'application/json','.png':'image/png'};
+const server=createServer(async(req,res)=>{
+ try{
+  const url=new URL(req.url,'http://localhost');
+  let path=resolve(root,'.'+decodeURIComponent(url.pathname));
+  if(path!==root&&!path.startsWith(root+sep))throw Error('bad path');
+  if((await stat(path)).isDirectory())path=resolve(path,'index.html');
+  const data=await readFile(path);
+  res.writeHead(200,{'content-type':types[extname(path)]||'application/octet-stream','cross-origin-opener-policy':'same-origin','cross-origin-embedder-policy':'require-corp','cross-origin-resource-policy':'same-origin','content-security-policy':"default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});res.end(req.method==='HEAD'?undefined:data);
+ }catch{res.writeHead(404);res.end();}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const base='http://127.0.0.1:'+server.address().port;
+let browser;
+try{
+ browser=await chromium.launch({headless:true,args:['--disable-dev-shm-usage','--no-sandbox']});
+ const page=await browser.newPage({viewport:{width:1100,height:1000}});
+ page.on('console',msg=>{if(msg.type()==='error')console.log('browser:',msg.text());});
+ page.on('pageerror',e=>console.log('page error:',e.message));
+ await page.route('**/*',r=>{const u=new URL(r.request().url());return u.origin===base||u.protocol==='blob:'||u.protocol==='data:'?r.continue():r.abort();});
+ await page.goto(base+'/playground/native/?sw=1');
+ assert.equal(await page.evaluate(()=>crossOriginIsolated),true);
+ await page.locator('#demo').click();
+ await page.waitForFunction(()=>document.querySelector('#s-status')?.classList.contains('good')&&Number(document.querySelector('#s-frames')?.textContent)>15,{},{timeout:180000});
+ await page.waitForFunction(()=>{const c=document.querySelector('#screen'),ctx=c.getContext('2d');if(!ctx)return false;const d=ctx.getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=32)if(d[i]+d[i+1]+d[i+2]>80)n++;return n>100;},{},{timeout:60000});
+ const before=Number(await page.locator('#s-frames').textContent());
+ await page.keyboard.press('ArrowDown');await page.keyboard.press('x');
+ await page.waitForFunction(n=>Number(document.querySelector('#s-frames')?.textContent)>n+10,before,{timeout:60000});
+ await page.screenshot({path:'native-preview-smoke.png',fullPage:true});
+ console.log('Native executable booted, rendered a nonblank framebuffer and continued emulating after input.');
+}finally{await browser?.close();server.close();}
