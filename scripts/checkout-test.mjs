@@ -193,3 +193,11 @@ test("Canada Post preview accepts a direct quote array and reports unknown respo
  assert.match(unknown.reason,/unexpected.*field:string/);
  assert.doesNotMatch(unknown.reason,/sample-value/);
 });
+
+test("coverage verification uses included amount plus paid coverage increments, not maximum alone",async()=>{
+ const {canadaPostRatePreview}=await import("../checkout/canadapost-health.mjs");
+ const cfg={CANADAPOST_RATING_CLIENT_ID:"id",CANADAPOST_RATING_CLIENT_SECRET:"secret"};
+ const quote=(serviceCode,fee,signature=true)=>({serviceCode,priceDetails:{due:59.57,options:[{optionCode:"COV",optionPrice:fee,qualifier:{includedAmount:100,stepSize:100,stepCost:2.75,maxValue:5000}},...(signature?[{optionCode:"SO",optionPrice:2}]:[])]}});
+ const result=await canadaPostRatePreview({product:"bigbrick",country:"CA",postal:"M5V2T6"},cfg,async url=>url.endsWith("/oauth2/token")?Response.json({token_type:"Bearer",access_token:"mock-token"}):Response.json([quote("DOM.RP",19.25),quote("DOM.XP",16.50),quote("DOM.PC",19.25,false)]));
+ assert.deepEqual(result.rates.map(q=>[q.coverageCents,q.eligible]),[[80000,true],[70000,false],[80000,false]]);
+});
