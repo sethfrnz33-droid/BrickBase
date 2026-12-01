@@ -180,3 +180,16 @@ test("Canada Post gateway rejection classifies subscription errors without retur
 
 test("live rate preview requests actual carrier pricing with fixed product package and full Big Brick coverage",async()=>{const {canadaPostRatePreview}=await import("../checkout/canadapost-health.mjs");let calls=0;const d=await canadaPostRatePreview({product:"bigbrick",country:"CA",postal:"M5V 2T6"},{CANADAPOST_RATING_CLIENT_ID:"id",CANADAPOST_RATING_CLIENT_SECRET:"secret"},async(url,init)=>{calls++;if(url.endsWith("/oauth2/token"))return Response.json({token_type:"Bearer",access_token:"private"});assert.match(url,/rating\/v1\/prices$/);assert.equal(init.redirect,"manual");const s=JSON.parse(init.body);assert.equal(Object.hasOwn(s,"mailingScenario"),false);assert.equal(s.originPostalCode,"V0H1Z0");assert.equal(s.destination.domestic.postalCode,"M5V2T6");assert.equal(s.parcelCharacteristics.weight,1);assert.deepEqual(s.options,[{optionCode:"COV",optionAmount:800},{optionCode:"SO"}]);return Response.json({quotes:[{serviceCode:"DOM.EP",priceDetails:{due:"43.21",options:[{optionCode:"COV",optionAmount:"800.00"},{optionCode:"SO"}]}},{serviceCode:"DOM.RP",priceDetails:{due:"15.10"}},{serviceCode:"DOM.XP",priceDetails:{base:"10.00"}}]});});assert.equal(calls,2);assert.equal(d.state,"prices_received");assert.deepEqual(d.rates.map(x=>[x.cents,x.eligible]),[[1510,false],[4321,true]]);assert.equal(d.estimatedPackaging,true);assert.doesNotMatch(JSON.stringify(d),/private|secret/);});
 test("invalid destination never calls carrier; failed rate never invents a price",async()=>{const {canadaPostRatePreview}=await import("../checkout/canadapost-health.mjs");const cfg={CANADAPOST_RATING_CLIENT_ID:"id",CANADAPOST_RATING_CLIENT_SECRET:"secret"};assert.equal((await canadaPostRatePreview({product:"bigbrick",country:"CA",postal:"invalid"},cfg,()=>{throw Error("unexpected");})).state,"invalid_destination");const d=await canadaPostRatePreview({product:"brickos",country:"CA",postal:"M5V2T6"},cfg,async(url)=>url.endsWith("/oauth2/token")?Response.json({token_type:"Bearer",access_token:"private"}):new Response(null,{status:400}));assert.equal(d.state,"price_request_rejected");assert.equal(d.rates,undefined);});
+
+test("Canada Post preview accepts a direct quote array and reports unknown response structure",async()=>{
+ const {canadaPostRatePreview}=await import("../checkout/canadapost-health.mjs");
+ const cfg={CANADAPOST_RATING_CLIENT_ID:"id",CANADAPOST_RATING_CLIENT_SECRET:"secret"};
+ const preview=body=>canadaPostRatePreview({product:"brickos",country:"CA",postal:"M5V2T6"},cfg,async url=>url.endsWith("/oauth2/token")?Response.json({token_type:"Bearer",access_token:"mock-token"}):Response.json(body));
+ const rate=await preview([{serviceCode:"DOM.EP",priceDetails:{due:23.45}}]);
+ assert.equal(rate.state,"prices_received");
+ assert.equal(rate.rates[0].cents,2345);
+ const unknown=await preview({unexpected:{field:"sample-value"}});
+ assert.equal(unknown.state,"unrecognized_price_response");
+ assert.match(unknown.reason,/unexpected.*field:string/);
+ assert.doesNotMatch(unknown.reason,/sample-value/);
+});
