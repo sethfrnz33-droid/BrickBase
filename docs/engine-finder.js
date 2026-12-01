@@ -202,7 +202,7 @@
     const hardware=elm("dl","ef-specs"),research=e.technicalResearch||{};
     hardware.append(field("Big Brick",research.bigAssessment||"Control and sensor research pending"));
     assessment.append(hardware);
-    const scoreDisclaimer=elm("p","ef-score-disclaimer","Hardware-fit scores are a guide, not a reliability percentage. High-impedance port injectors are natively supported.");
+    const scoreDisclaimer=elm("p","ef-score-disclaimer","Based on published online references, not firsthand measurements by Brick ECU. Hardware-fit scores are estimates, not tested compatibility or reliability percentages. Verify the exact engine and source information before installation.");
     const grid=elm("dl","ef-specs");
     grid.append(field("Cylinders / rotors",e.cyl===0?"2 rotors":String(e.cyl)),field("Fuel system",e.fuel),field("Crank trigger",e.technicalResearch?.crank||e.crank),field("Cam / VVT reference",e.technicalResearch?.cam||e.cam));
     const note=elm("div","ef-detail-note");
