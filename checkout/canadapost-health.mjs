@@ -84,16 +84,17 @@ export const previewParcels=Object.freeze({brickos:Object.freeze({weight:0.5,dim
 const tracked=new Set(["DOM.RP","DOM.EP","DOM.XP","DOM.PC","USA.EP","USA.XP","USA.TP","INT.XP","INT.TP"]);
 const moneyCents=v=>{if(typeof v!=="string"&&typeof v!=="number")return null;const s=String(v);if(!/^\d{1,5}(?:\.\d{1,2})?$/.test(s))return null;const [d,f=""]=s.split(".");const n=Number(d)*100+Number(f.padEnd(2,"0"));return n>0?n:null;};
 export async function canadaPostRatePreview(input,env,fetcher=fetchDefault){
- const comparison=input?.product==="bigbrick-no-coverage";
+ const store=input?.policy==="store";
+ const comparison=!store&&input?.product==="bigbrick-no-coverage";
  const product=comparison?"bigbrick":input?.product,country=input?.country;
  if(!Object.hasOwn(previewParcels,product)||typeof country!=="string"||! /^[A-Z]{2}$/.test(country)||typeof input.postal!=="string"||input.postal.length>16)return {state:"invalid_destination"};
  const postal=input.postal.toUpperCase().replace(/\s/g,"");
  if(country==="CA"&&!/^[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z]\d[ABCEGHJ-NPRSTV-Z]\d$/.test(postal)||country==="US"&&!/^\d{5}(?:-\d{4})?$/.test(postal))return {state:"invalid_destination"};
  const rp=pair(env,"CANADAPOST_RATING"),auth=await authorize(exists(rp)?rp:pair(env,"CANADAPOST"),fetcher);
  if(auth.state!=="authorized")return publicAuth(auth);
- const parcel=previewParcels[product],customer=read(env,"CANADAPOST_CUSTOMER_NUMBER");
+ const parcel=store?storeParcels[product]:previewParcels[product],customer=read(env,"CANADAPOST_CUSTOMER_NUMBER");
  if(customer&&!/^\d{1,10}$/.test(customer))return {state:"invalid_customer_number"};
- const scenario={quoteType:customer?"commercial":"counter",...(customer?{customerNumber:customer}:{}),originPostalCode:"V0H1Z0",parcelCharacteristics:parcel,destination:country==="CA"?{domestic:{postalCode:postal}}:country==="US"?{unitedStates:{zipCode:postal.slice(0,5)}}:{international:{countryCode:country}},...(product==="bigbrick"?{options:comparison?[{optionCode:"SO"}]:[{optionCode:"COV",optionAmount:800},{optionCode:"SO"}]}:{})};
+ const scenario={quoteType:customer?"commercial":"counter",...(customer?{customerNumber:customer}:{}),originPostalCode:"V0H1Z0",parcelCharacteristics:parcel,destination:country==="CA"?{domestic:{postalCode:postal}}:country==="US"?{unitedStates:{zipCode:postal.slice(0,5)}}:{international:{countryCode:country}},...(!store&&product==="bigbrick"?{options:comparison?[{optionCode:"SO"}]:[{optionCode:"COV",optionAmount:800},{optionCode:"SO"}]}:{})};
  try{
   const headers={accept:"application/json","content-type":"application/json","accept-language":"en-CA",authorization:"Bearer "+auth.token};
   const platform=read(env,"CANADAPOST_PLATFORM_ID");if(platform)headers["platform-id"]=platform;
@@ -133,9 +134,22 @@ export async function canadaPostRatePreview(input,env,fetcher=fetchDefault){
    const coverageConfirmed=!!cov&&coverageCents===80000&&(maximum===null||maximum>=80000);
    const signatureConfirmed=!!sig;
    const evidence=entries.filter(o=>o?.optionCode==="COV"||o?.optionCode==="SO").map(o=>({code:o.optionCode,price:nonnegativeCents(o.optionPrice),qualifier:Object.fromEntries(Object.entries(o.qualifier??{}).filter(([k,v])=>/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(k)&&(typeof v==="boolean"||typeof v==="number"&&Number.isFinite(v))))}));
-   rates.push({serviceCode:q.serviceCode,cents,coverageConfirmed,signatureConfirmed,coverageCents,evidence,eligible:!comparison&&(product!=="bigbrick"||coverageConfirmed&&signatureConfirmed)});
+   rates.push({serviceCode:q.serviceCode,cents,coverageConfirmed,signatureConfirmed,coverageCents,evidence,eligible:store||!comparison&&(product!=="bigbrick"||coverageConfirmed&&signatureConfirmed)});
   }
   rates.sort((a,b)=>a.cents-b.cents);
-  return {state:rates.length?"prices_received":"no_tracked_prices",http:res.status,product,country,parcel,quoteType:scenario.quoteType,estimatedPackaging:true,comparison,rates,...(!rates.length?{reason:responseShape()}:{}),...(product==="bigbrick"&&rates.length?{reason:rates.map(q=>q.serviceCode+" "+JSON.stringify(q.evidence)+" · coverage "+(q.coverageCents===null?"unverified":q.coverageCents/100)+" · signature "+(q.signatureConfirmed?"yes":"not returned")).join(" | ").slice(0,1800)}: {})};
+  return {state:rates.length?"prices_received":"no_tracked_prices",http:res.status,product,country,parcel,quoteType:scenario.quoteType,estimatedPackaging:true,comparison,rates,...(!rates.length?{reason:responseShape()}:{}),...(!store&&product==="bigbrick"&&rates.length?{reason:rates.map(q=>q.serviceCode+" "+JSON.stringify(q.evidence)+" · coverage "+(q.coverageCents===null?"unverified":q.coverageCents/100)+" · signature "+(q.signatureConfirmed?"yes":"not returned")).join(" | ").slice(0,1800)}: {})};
  }catch{return {state:"price_transport_or_parse_error"};}
 }
+
+ // Store policy: matching standard cartons internationally; weight is provisional until measured.
+ export const storeParcels=Object.freeze({brickos:Object.freeze({weight:0.5,dimensions:Object.freeze({length:22.5,width:15.5,height:7.62})}),bigbrick:Object.freeze({weight:1,dimensions:Object.freeze({length:37.9,width:26,height:12})})});
+ export const domesticRates=Object.freeze({brickos:2000,bigbrick:2500});
+ export async function storeShippingQuote(input,env,fetcher=fetchDefault){
+  const product=input?.product,country=input?.country;
+  if(!Object.hasOwn(storeParcels,product)||typeof country!=="string"||!/^[A-Z]{2}$/.test(country))return {state:"invalid_destination"};
+  if(country==="CA")return {state:"prices_received",product,country,parcel:storeParcels[product],estimatedPackaging:true,quoteType:"flat_rate",rates:[{serviceCode:"CA.FLAT",cents:domesticRates[product],eligible:true}]};
+  const d=await canadaPostRatePreview({product,country,postal:country==="US"?input.postal:"",policy:"store"},env,fetcher);
+  if(d.state!=="prices_received")return d;
+  const rates=d.rates.filter(q=>q.eligible).map(({serviceCode,cents})=>({serviceCode,cents,eligible:true}));
+  return {...d,rates,state:rates.length?"prices_received":"no_tracked_prices"};
+ }
