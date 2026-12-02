@@ -54,3 +54,41 @@ body.kiosk-lab .lab .start-button:hover:not(:disabled){background:#b7ef65;color:
 body.kiosk-lab :focus-visible{outline:2px solid #b7ef65;outline-offset:3px}
 @media(max-width:760px){.station-grid{gap:10px}.station-grid .station{grid-template-columns:1fr!important;grid-template-rows:auto!important;gap:7px!important}.station svg{grid-column:1;grid-row:auto;height:76px;justify-self:center}.station-name,.station-desc,.station-indicator{grid-column:1}.hero-index{display:none}.project-files{grid-template-columns:1fr}.lab iframe{min-height:620px}}
 @media(max-width:420px){body.kiosk-lab .top .nav{gap:10px}.kiosk-nav{gap:9px;font-size:.7rem}.station-grid{grid-template-columns:1fr}.station-grid .station{grid-template-columns:85px 1fr!important;grid-template-rows:auto auto auto 1fr!important;min-height:130px!important}.station svg{grid-row:2/5;height:auto}.station-number{grid-column:1/-1}.station-name,.station-desc,.station-indicator{grid-column:2}.launch-row .start-button{width:100%;flex:1 1 auto!important}.report-fold>summary span{float:none;display:block}}
+
+/* One-screen kiosk: shared project rail and live station, not separate steps/pages. */
+body.kiosk-lab .lab{max-width:1680px;padding:14px clamp(12px,2vw,26px) 35px}
+body.kiosk-lab .lab-hero{min-height:100px;margin:0 0 14px;padding:14px 22px;align-items:center}
+body.kiosk-lab .lab h1{font-size:clamp(2rem,4vw,3.4rem);margin:4px 0 6px}
+body.kiosk-lab .lab-hero p{margin:0 0 4px;font-size:.9rem;max-width:580px}
+.hero-index span{font-size:2.4rem}
+.kiosk-workspace{display:grid;grid-template-columns:minmax(240px,290px) minmax(0,1fr);gap:14px;align-items:start}
+.project-rail{min-width:0}
+body.kiosk-lab .lab .station-select{margin:0 0 12px}
+.project-rail .station-grid{grid-template-columns:minmax(0,1fr);gap:8px}
+body.kiosk-lab .lab .project-rail .station{grid-template-columns:54px minmax(0,1fr);grid-template-rows:auto auto auto;gap:4px 10px;min-height:84px;padding:10px}
+body.kiosk-lab .lab .project-rail .station[aria-pressed=true]{padding:9px}
+.project-rail .station svg{grid-column:1;grid-row:2/4;max-height:45px}
+.project-rail .station-number{grid-column:1/-1;font-size:.62rem}
+.project-rail .station-name{grid-column:2;font-size:1rem}
+.project-rail .station-desc{display:none}
+.project-rail .station-indicator{grid-column:2;padding:0;font-size:.62rem}
+body.kiosk-lab .lab .kiosk-section-heading h2{font-size:1rem}
+.project-rail .kiosk-section-heading{margin-bottom:8px}
+body.kiosk-lab .lab-panel.project-panel{padding:12px}
+.project-rail .project-files{grid-template-columns:minmax(0,1fr);gap:8px;margin:8px 0}
+.project-rail .project-file{padding:9px}
+.project-rail .project-file>p{font-size:.72rem;margin:0 0 5px}
+body.kiosk-lab .lab .project-rail input:not([type=checkbox]){padding:5px;font-size:.74rem}
+.project-rail .lab-note,.project-rail .project-status p{font-size:.74rem}
+.project-rail .project-status{gap:7px}
+.project-rail .advanced{padding:8px}
+body.kiosk-lab .lab .station-launch{padding:10px;min-width:0}
+.station-launch .kiosk-section-heading{margin:2px 2px 8px}
+.station-launch .launch-row{padding:0 2px 8px;gap:8px}
+.station-launch .launch-row h3{font-size:1rem}
+.station-launch .launch-row p{font-size:.74rem;margin:3px 0}
+body.kiosk-lab .lab .station-launch .start-button{min-height:38px;padding:9px 13px;font-size:.84rem}
+body.kiosk-lab .lab .station-launch iframe{display:block;width:100%;min-height:600px;height:max(650px,calc(100dvh - 245px));margin:0;background:#080f11;border:1px solid #344d40}
+@media(max-width:980px){.kiosk-workspace{grid-template-columns:minmax(210px,240px) minmax(0,1fr)}}
+@media(max-width:760px){.kiosk-workspace{grid-template-columns:minmax(0,1fr)}.project-rail .station-grid{grid-template-columns:1fr 1fr}.project-rail .project-files{grid-template-columns:1fr 1fr}.project-rail .station-grid .station{grid-template-columns:40px minmax(0,1fr)!important;grid-template-rows:auto auto auto!important}.project-rail .station svg{grid-row:2/4;height:auto}.project-rail .station-number{grid-column:1/-1}.project-rail .station-name,.project-rail .station-indicator{grid-column:2}.station-launch .launch-row>div{flex:1 1 180px}body.kiosk-lab .lab .station-launch iframe{height:800px}}
+@media(max-width:440px){.project-rail .project-files{grid-template-columns:1fr}.project-rail .station-name{font-size:.86rem}.project-rail .station-grid .station{gap:3px 6px!important}.station-launch .start-button{width:100%}}
