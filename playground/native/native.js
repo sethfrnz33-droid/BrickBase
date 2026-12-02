@@ -177,6 +177,7 @@ $('stim-play').onclick=()=>{if(driving){stopDrive();return;}if($('stim-profile')
 $('stim-enable').onchange=()=>{if(!$('stim-enable').checked)stopDrive();sendStim();};
 for(const [id,v] of Object.entries({idle:[850,35,3,14.7,1,87,29,13.8,30],cruise:[2800,65,25,14.7,1,87,31,13.8,55],pull:[6500,180,100,12,.82,92,45,13.6,125],stop:[0,100,0,14.7,1,87,29,12.5,0]}))$('stim-'+id).onclick=()=>{stopDrive();driveElapsed=0;$('stim-profile').value='manual';$('stim-enable').checked=true;setStim(v);};
 $('restart').onclick=()=>{if(embedded)tellParent('brick-native-restart');else location.reload();};start.onclick=boot;
+if(embedded){const software=document.querySelector('a[href="?sw=1"]');software?.addEventListener('click',e=>{e.preventDefault();tellParent('brick-native-restart',{software:true});});}
 window.addEventListener('message',e=>{
  if(!embedded||e.origin!==location.origin||e.source!==window.parent||e.data?.type!=='brick-native-start'||!manifestReady||worker||start.disabled)return;
  const p=e.data.project;
