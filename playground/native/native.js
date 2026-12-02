@@ -1,5 +1,9 @@
 import {drivingSample} from './driving-profiles.mjs?v=10';
 import {readMsq,encodeMsq,loadPreview} from '../msq.mjs';
+const embedded=window.parent!==window&&new URLSearchParams(location.search).get('embedded')==='1';
+if(embedded)document.body.classList.add('embedded-kiosk');
+const tellParent=(type,extra={})=>{if(embedded)window.parent.postMessage({type,...extra},location.origin);};
+let embeddedProject=null,manifestReady=false;
 const $=id=>document.getElementById(id),canvas=$('screen'),start=$('demo'),status=$('game-status'),log=$('log'),mode=$('s-status');
 const upper=$('upper-screen'),lower=$('lower-screen'),upperCtx=upper.getContext('2d',{alpha:false}),lowerCtx=lower.getContext('2d',{alpha:false});
 upperCtx.imageSmoothingEnabled=false;lowerCtx.imageSmoothingEnabled=false;
@@ -14,8 +18,8 @@ let sharedView=null,sharedBytes=null,sharedData=null;
 function views(){if(memory&&(!sharedView||sharedView.buffer!==memory.buffer)){sharedView=new Int32Array(memory.buffer);sharedBytes=new Uint8Array(memory.buffer);sharedData=new DataView(memory.buffer);}}
 function read(k){return sharedView?Atomics.load(sharedView,(base+off[k])>>2):0;}
 function write(k,v){if(sharedView)Atomics.store(sharedView,(base+off[k])>>2,v);}
-function report(msg){status.textContent=msg;log.textContent=(log.textContent+msg+'\n').slice(-24000);}
-function fail(msg){if(typeof intro!=='undefined'&&!intro.hidden)closeIntro();mode.textContent='Error';mode.className='bad';report(msg);$('restart').disabled=false;}
+function report(msg){status.textContent=msg;tellParent('brick-native-status',{message:msg});log.textContent=(log.textContent+msg+'\n').slice(-24000);}
+function fail(msg){tellParent('brick-native-error',{message:msg});if(typeof intro!=='undefined'&&!intro.hidden)closeIntro();mode.textContent='Error';mode.className='bad';report(msg);$('restart').disabled=false;}
 const clamp=v=>Math.max(-1,Math.min(1,v));
 function touch(e,down){if(read('status')!==2)return;const r=lower.getBoundingClientRect();const x=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));write('x',Math.round((0.1+0.8*x)*65534-32767));write('y',Math.round((0.5+0.5*y)*65534-32767));if(down!==undefined)write('touch',down?1:0);}
 lower.addEventListener('pointerdown',e=>{if(pointer!==null||read('status')!==2||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();lower.focus();pointer=e.pointerId;lower.setPointerCapture(pointer);touch(e,true);});
@@ -56,7 +60,7 @@ function frame(now){
    // Azahar default layout: 400x240 top, centered 320x240 bottom. Both are exact crops of the native output, not UI recreations.
    const sw=canvas.width,sh=canvas.height;if(sw&&sh){const uw=sw,uh=sh/2,lw=Math.round(sw*.8);if(upper.width!==uw||upper.height!==uh){upper.width=uw;upper.height=uh;upperCtx.imageSmoothingEnabled=false;}if(lower.width!==lw||lower.height!==uh){lower.width=lw;lower.height=uh;lowerCtx.imageSmoothingEnabled=false;}upperCtx.drawImage(canvas,0,0,sw,uh,0,0,uw,uh);lowerCtx.drawImage(canvas,sw/10,uh,sw*.8,uh,0,0,lw,uh);frameSeq=seq;}
   }}
-  if(count!==lastCount){lastCount=count;lastProgress=now;if(mode.className!=='good'){mode.textContent='Running';mode.className='good';}if(status.textContent!=='Native app running locally — use the controls.')status.textContent='Native app running locally — use the controls.';}else if(lastProgress&&now-lastProgress>10000){status.textContent='Emulation is slow or stalled. Try software rendering or restart.';}
+  if(count!==lastCount){lastCount=count;lastProgress=now;if(mode.className!=='good'){mode.textContent='Running';mode.className='good';tellParent('brick-native-running');}if(status.textContent!=='Native app running locally — use the controls.')status.textContent='Native app running locally — use the controls.';}else if(lastProgress&&now-lastProgress>10000){status.textContent='Emulation is slow or stalled. Try software rendering or restart.';}
   if(now-lastUIRefresh>=125){lastUIRefresh=now;$('s-frames').textContent=String(count);const fps=sharedData.getFloat32(base+off.fps,true),ms=sharedData.getFloat32(base+60,true);$('fps').textContent=fps.toFixed(1)+' fps'+(Number.isFinite(ms)&&ms>0?' · '+ms.toFixed(0)+' ms/frame':'');}
  }
  requestAnimationFrame(frame);
@@ -76,9 +80,9 @@ async function boot(){
  try{
   if(!crossOriginIsolated||typeof SharedArrayBuffer==='undefined')throw Error('This browser or deployment does not support cross-origin-isolated WebAssembly threads.');
   const romPromise=preloadRom();
-  const selected=$('brick-ini').files[0];let p={};if(!selected)try{p=JSON.parse(sessionStorage.getItem('brickos-native-preview-v1')||'null')||await loadPreview()||{};}catch{}
-  if(selected){if(selected.size>2097152)throw Error('INI exceeds 2 MiB');p={raw:await selected.text()};}
-  const tune=$('brick-msq').files[0];if(tune)p.msq=await readMsq(tune);
+  const selected=embedded?null:$('brick-ini').files[0];let p=embedded?embeddedProject:null;if(embedded&&!p?.raw)throw Error('Select a project in the Playground first.');if(!embedded&&!selected)try{p=JSON.parse(sessionStorage.getItem('brickos-native-preview-v1')||'null')||await loadPreview()||{};}catch{}
+  p=p||{};if(selected){if(selected.size>2097152)throw Error('INI exceeds 2 MiB');p={raw:await selected.text()};}
+  const tune=embedded?null:$('brick-msq').files[0];if(tune)p.msq=await readMsq(tune);
   if(!p.raw){const r=await fetch('../sample.ini');if(!r.ok)throw Error('Sample INI unavailable');p={...p,raw:await r.text(),demo:true};}
   if(typeof p.raw!=='string'||new TextEncoder().encode(p.raw).length>2097152)throw Error('Invalid INI');
   let bytes=null,pages=[];try{const {buildTsDefinition,parseTsReplayFixture}=await preloadCore();const d=buildTsDefinition(p.raw,p.flags||{}),n=d.protocol.outputSize;stimDefinition=d;populateBindings(d);populateMaps(d);if(Number.isSafeInteger(n)&&n>0&&n<=3072&&!Object.keys(p.flags||{}).length){if(p.fixture){const c=parseTsReplayFixture(p.fixture);if(c.signature===d.protocol.signature&&c.output.length===n){bytes=new Uint8Array(c.output);let total=0;for(const [page,data] of c.pages){if(page>=1&&page<=64&&data.length<=2097152&&total+data.length<=4194304){pages.push({page,data:new Uint8Array(data)});total+=data.length;}}}}else{bytes=null; /* native ECU model generates live values from INI fields */}}}catch{}
@@ -172,5 +176,11 @@ $('stim-profile').onchange=()=>{stopDrive();driveElapsed=0;if($('stim-profile').
 $('stim-play').onclick=()=>{if(driving){stopDrive();return;}if($('stim-profile').value==='manual')$('stim-profile').value='street';$('stim-enable').checked=true;driveStarted=performance.now()-driveElapsed*1000;lastDriveTick=0;driving=true;$('stim-play').textContent='Pause drive';$('stim-play').setAttribute('aria-pressed','true');setStim(drivingSample($('stim-profile').value,driveElapsed));};
 $('stim-enable').onchange=()=>{if(!$('stim-enable').checked)stopDrive();sendStim();};
 for(const [id,v] of Object.entries({idle:[850,35,3,14.7,1,87,29,13.8,30],cruise:[2800,65,25,14.7,1,87,31,13.8,55],pull:[6500,180,100,12,.82,92,45,13.6,125],stop:[0,100,0,14.7,1,87,29,12.5,0]}))$('stim-'+id).onclick=()=>{stopDrive();driveElapsed=0;$('stim-profile').value='manual';$('stim-enable').checked=true;setStim(v);};
-$('restart').onclick=()=>location.reload();start.onclick=boot;
-(async()=>{try{const r=await fetch('./manifest.json',{cache:'no-store'});if(!r.ok)throw Error('Build has not been published');manifest=await r.json();if(!manifest.ready||manifest.offlineOnly!==true||manifest.emulatorCommit!=='4e7b35f99338ca0f5be579e2819ca40c32b8d70b')throw Error('Verified build unavailable');start.disabled=false;checkIntro();preloadRom();preloadCore();if(crossOriginIsolated&&typeof SharedArrayBuffer!=='undefined')preloadWorker();status.textContent='Ready — '+manifest.sourceCommit.slice(0,8)+' native build.';if(manifest.stimProtocol!==2){$('stim-status').textContent='Live simulator unavailable in this executable revision.';for(const el of document.querySelectorAll('.engine-stim input,.engine-stim button,.engine-stim select'))el.disabled=true;}}catch(e){status.textContent=e.message;}})();
+$('restart').onclick=()=>{if(embedded)tellParent('brick-native-restart');else location.reload();};start.onclick=boot;
+window.addEventListener('message',e=>{
+ if(!embedded||e.origin!==location.origin||e.source!==window.parent||e.data?.type!=='brick-native-start'||!manifestReady||worker||start.disabled)return;
+ const p=e.data.project;
+ if(typeof p?.raw!=='string'||!p.raw){tellParent('brick-native-error',{message:'No valid INI was provided.'});return;}
+ embeddedProject=p;boot();
+});
+(async()=>{try{const r=await fetch('./manifest.json',{cache:'no-store'});if(!r.ok)throw Error('Build has not been published');manifest=await r.json();if(!manifest.ready||manifest.offlineOnly!==true||manifest.emulatorCommit!=='4e7b35f99338ca0f5be579e2819ca40c32b8d70b')throw Error('Verified build unavailable');start.disabled=false;manifestReady=true;checkIntro();preloadRom();preloadCore();if(crossOriginIsolated&&typeof SharedArrayBuffer!=='undefined')preloadWorker();status.textContent='Ready — '+manifest.sourceCommit.slice(0,8)+' native build.';tellParent('brick-native-ready',{sourceCommit:manifest.sourceCommit,isolated:crossOriginIsolated});if(manifest.stimProtocol!==2){$('stim-status').textContent='Live simulator unavailable in this executable revision.';for(const el of document.querySelectorAll('.engine-stim input,.engine-stim button,.engine-stim select'))el.disabled=true;}}catch(e){status.textContent=e.message;tellParent('brick-native-error',{message:e.message});}})();
