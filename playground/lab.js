@@ -39,10 +39,10 @@ $('send').addEventListener('click',async()=>{if(!file||!$('consent').checked)ret
 sample();
 
 const dsFrame=$('ds-frame'),nativeButton=$('native-launch'),nativeLabel=$('native-status');
-let nativeAvailable=false,nativeRunning=false,nativePending=null,nativeSent=null,nativeRevision=-1,nativeReadyTimer;
+let nativeAvailable=false,nativeRunning=false,nativePending=null,nativeSent=null,nativeRevision=-1,nativeReadyTimer,softwareMode=new URLSearchParams(location.search).has('sw');
 function loadNative(project=null){
  nativeAvailable=false;nativeRunning=false;nativePending=project;nativeSent=null;nativeButton.disabled=true;nativeLabel.textContent='Loading native 3DS station…';
- clearTimeout(nativeReadyTimer);const url=new URL('/playground/native/',location.origin);url.searchParams.set('embedded','1');url.searchParams.set('station',String(Date.now()));if(new URLSearchParams(location.search).has('sw'))url.searchParams.set('sw','1');dsFrame.src=url.href;
+ clearTimeout(nativeReadyTimer);const url=new URL('/playground/native/',location.origin);url.searchParams.set('embedded','1');url.searchParams.set('station',String(Date.now()));if(softwareMode)url.searchParams.set('sw','1');dsFrame.src=url.href;
  nativeReadyTimer=setTimeout(()=>{if(!nativeAvailable&&!$('ds').hidden){nativeLabel.textContent='3DS station did not initialize. Retry or reload the Playground.';nativeButton.disabled=false;}},30000);
 }
 function currentProject(){
@@ -65,7 +65,7 @@ window.addEventListener('message',e=>{
  }else if(d?.type==='brick-native-status')nativeLabel.textContent=d.message;
  else if(d?.type==='brick-native-running'){nativeRunning=true;nativeButton.disabled=false;nativeButton.textContent='Restart 3DS with selected project';nativeLabel.textContent='3DS running locally.';}
  else if(d?.type==='brick-native-error'){clearTimeout(nativeReadyTimer);nativeButton.disabled=false;nativeButton.textContent='Retry 3DS demo';nativeLabel.textContent=d.message;}
- else if(d?.type==='brick-native-restart'){try{loadNative(currentProject());}catch(err){nativeLabel.textContent=err.message;}}
+ else if(d?.type==='brick-native-restart'){try{if(d.software)softwareMode=true;loadNative(currentProject());}catch(err){nativeLabel.textContent=err.message;}}
 });
 nativeButton.addEventListener('click',()=>{
  try{const p=currentProject();if(nativeRunning||nativeSent||!nativeAvailable){loadNative(p);return;}if(nativeAvailable)sendNative(p);else loadNative(p);}catch(e){nativeLabel.textContent=e.message;}
