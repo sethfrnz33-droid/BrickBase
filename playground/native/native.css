@@ -188,3 +188,22 @@ a,.kiosk-header .back-link{color:#b2e975}
 .stim-readback{border-color:#344d40}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #b7ef65;outline-offset:3px}
 @media(max-width:620px){.kiosk-brand{font-size:.83rem}.brand-mark{width:24px;height:15px}.kiosk-bar{gap:12px}}
+
+/* The parent owns project selection and launch; this frame is only the actual demo. */
+body.embedded-kiosk .kiosk-header,body.embedded-kiosk #demo,body.embedded-kiosk .file-slot,body.embedded-kiosk #setup-panel h2,body.embedded-kiosk .setup-help,body.embedded-kiosk .kiosk-heading h1,body.embedded-kiosk .kiosk-heading .eyebrow{display:none!important}
+body.embedded-kiosk main{padding:8px;max-width:none}
+body.embedded-kiosk .kiosk-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;margin:0 0 10px;border:0;background:#0c1718}
+body.embedded-kiosk .kiosk-heading{flex:1;min-width:0}
+body.embedded-kiosk .kiosk-launch{flex:0 1 360px;min-width:0}
+body.embedded-kiosk #setup-panel{padding:0;border:0;background:transparent}
+body.embedded-kiosk .setup-grid{grid-template-columns:1fr 1fr;gap:6px}
+body.embedded-kiosk #tune-status{font-size:.68rem}
+body.embedded-kiosk .drive-workspace{grid-template-columns:minmax(0,1.1fr) minmax(230px,1fr);gap:12px}
+body.embedded-kiosk .drive-workspace .console{max-width:100%;margin:0;--screen-size:400px}
+body.embedded-kiosk .upper-display{width:min(400px,calc(100cqw - 44px))}
+body.embedded-kiosk .lower-display{width:calc(min(400px,100cqw - 44px)*.8)}
+body.embedded-kiosk .drive-workspace .engine-stim{padding:12px;max-width:none}
+body.embedded-kiosk footer{margin:8px 0}
+@media(min-width:650px){body.embedded-kiosk .console{--screen-size:400px}}
+@media(max-width:730px){body.embedded-kiosk .drive-workspace{grid-template-columns:minmax(0,1fr)}body.embedded-kiosk .kiosk-bar{display:grid}body.embedded-kiosk .drive-workspace .console{max-width:600px;margin:auto}}
+@container(min-width:650px){body.embedded-kiosk .upper-display{width:min(400px,calc(100cqw - 240px))}body.embedded-kiosk .lower-display{width:calc(min(400px,100cqw - 240px)*.8)}}
