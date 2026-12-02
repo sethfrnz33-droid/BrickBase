@@ -35,7 +35,7 @@ for(const el of document.querySelectorAll('[data-stick]')){
  el.addEventListener('pointermove',e=>{if(stick.has(e.pointerId))move(e);});
  for(const ev of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(ev,e=>{stick.delete(e.pointerId);el.style.removeProperty('--x');el.style.removeProperty('--y');});
 }
-window.addEventListener('keydown',e=>{if(!worker||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)||(!Object.hasOwn(keys,e.code)&&!Object.hasOwn(axes,e.code)&&e.code!==comboKey))return;e.preventDefault();pressed.add(e.code);});
+window.addEventListener('keydown',e=>{if(!worker||$('build-dialog')?.open||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)||(!Object.hasOwn(keys,e.code)&&!Object.hasOwn(axes,e.code)&&e.code!==comboKey))return;e.preventDefault();pressed.add(e.code);});
 window.addEventListener('keyup',e=>pressed.delete(e.code));
 function reset(){pressed.clear();active.clear();stick.clear();pointer=null;for(const el of document.querySelectorAll('.pressed'))el.classList.remove('pressed');lastButtons=-1;for(const k of ['buttons','touch','lx','ly','rx','ry'])write(k,0);}
 window.addEventListener('blur',reset);document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
@@ -45,7 +45,7 @@ function frame(now){
  if(st===3){let msg=new Uint8Array(memory.buffer,base+off.msg,256);const end=msg.indexOf(0);fail(new TextDecoder().decode(end>=0?msg.subarray(0,end):msg)||'Native executable failed to load');return;}
  if(st===2){
   let buttons=0,a={lx:0,ly:0,rx:0,ry:0};
-  if(!document.hidden){
+  if(!document.hidden&&!$('build-dialog')?.open){
    for(const code of pressed){if(Object.hasOwn(keys,code))buttons|=1<<keys[code];if(axes[code])a[axes[code][0]]+=axes[code][1];}
    if(pressed.has(comboKey))buttons|=comboMask;
    for(const mask of active.values())buttons|=mask;
@@ -68,7 +68,7 @@ function frame(now){
 const intro=$('intro-overlay'),introVideo=$('intro-video');let introAvailable=false,introSkipped=false;
 function closeIntro(){introSkipped=true;introVideo.pause();intro.hidden=true;}
 $('intro-skip').onclick=closeIntro;introVideo.addEventListener('ended',closeIntro);introVideo.addEventListener('error',closeIntro);
-window.addEventListener('keydown',e=>{if(!intro.hidden&&['KeyX','Escape','Enter'].includes(e.code)){e.preventDefault();e.stopImmediatePropagation();closeIntro();}},true);
+window.addEventListener('keydown',e=>{if(!$('build-dialog')?.open&&!intro.hidden&&['KeyX','Escape','Enter'].includes(e.code)){e.preventDefault();e.stopImmediatePropagation();closeIntro();}},true);
 async function checkIntro(){try{const r=await fetch('./intro.webm',{method:'HEAD'});introAvailable=r.ok&&/video\//i.test(r.headers.get('content-type')||'');if(introAvailable&&!introSkipped)introVideo.src='./intro.webm';}catch{}}
 function playIntro(){if(!introAvailable||introSkipped)return;intro.hidden=false;introVideo.play().catch(closeIntro);}
 let warmCore=null;function preloadCore(){if(!warmCore){warmCore=import('../browser/core.mjs');warmCore.catch(()=>{warmCore=null;});}return warmCore;}
@@ -220,7 +220,7 @@ function commitBuild(persist=true){
 function openBuild(){
  fillBuildDraft(engineBuild,engineBuild.aspiration==='na'?preferredBoost:engineBuild.boostPsi,stoichAFR);
  $('build-storage-status').textContent='Saved on this browser only.';
- if(!buildDialog.open)buildDialog.showModal();
+ reset();if(!buildDialog.open)buildDialog.showModal();
 }
 function dismissBuild(){
  if(!savedBuild){fillBuildDraft(defaultBuild,defaultBuild.boostPsi,14.7);if(!commitBuild())return;}
