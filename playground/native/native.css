@@ -252,3 +252,20 @@ body .console button.pressed,body .console button:active,body .console #shoulder
 body .console .system button.pressed::before,body .console .system button:active::before{background:#9ddd35}
 body .console .diagnostics{margin-top:7px}
 @media(max-width:730px){body .drive-workspace .console,body.embedded-kiosk .drive-workspace .console{max-width:540px}}
+
+/* Large playable handheld: the console gets priority, not equal-width diagnostics. */
+body .drive-workspace,body.embedded-kiosk .drive-workspace{
+ grid-template-columns:minmax(0,1fr) minmax(230px,29%);
+ gap:12px;align-items:start;
+}
+body .drive-workspace .console,body.embedded-kiosk .drive-workspace .console{
+ width:100%;max-width:920px;margin:0 auto;
+}
+body .drive-workspace .engine-stim,body.embedded-kiosk .drive-workspace .engine-stim{min-width:0;padding:12px}
+body.embedded-kiosk .kiosk-bar{padding:5px 8px;margin-bottom:8px}
+body.embedded-kiosk .kiosk-launch{flex-basis:320px}
+@media(max-width:850px){
+ body .drive-workspace,body.embedded-kiosk .drive-workspace{grid-template-columns:minmax(0,1fr)}
+ body .drive-workspace .console,body.embedded-kiosk .drive-workspace .console{max-width:920px}
+ body .drive-workspace .engine-stim,body.embedded-kiosk .drive-workspace .engine-stim{max-width:920px;margin:0 auto}
+}
