@@ -1,4 +1,4 @@
-import {drivingSample,configureDrivingBuild,defaultBuild,buildPreset} from './driving-profiles.mjs?v=11-build';
+import {drivingSample,configureDrivingBuild,defaultBuild,buildPreset,normalizeBuild} from './driving-profiles.mjs?v=11-build';
 import {readMsq,encodeMsq,loadPreview} from '../msq.mjs';
 const embedded=window.parent!==window&&new URLSearchParams(location.search).get('embedded')==='1';
 if(embedded)document.body.classList.add('embedded-kiosk');
@@ -114,11 +114,10 @@ const stimInputs=stimDefs.map(([id,label,min,max,step,initial,unit])=>{
 function syncMixture(){stimInputs[4].input.value=String(Number(stimInputs[3].input.value)/stoichAFR);stimInputs[3].display();stimInputs[4].display();}
 function setMixtureRange(){const afr=stimInputs[3].input;afr.min=String(Math.floor(stoichAFR*.6*10)/10);afr.max=String(Math.ceil(stoichAFR*1.4*10)/10);}
 setMixtureRange();syncMixture();
-$('stim-stoich').addEventListener('change',()=>{
- const n=Number($('stim-stoich').value);
- if(!Number.isFinite(n)||n<5||n>20){$('stim-stoich').value=String(stoichAFR);return;}
+function applyStoich(n){
+ if(!Number.isFinite(n)||n<5||n>20)return;
  const lambda=Number(stimInputs[3].input.value)/stoichAFR;stoichAFR=n;setMixtureRange();stimInputs[3].input.value=String(lambda*stoichAFR);syncMixture();sendStim();
-});
+}
 function stimPacket(){const values=driving&&driveRaw?[...driveRaw]:stimInputs.map(x=>Number(x.input.value));if(driving&&driveRaw)values[3]*=stoichAFR/14.7;values[4]=values[3]/stoichAFR;return [$('stim-enable').checked?1:0,...values];}
 let stimSent=0;
 const aliases=[['rpm','engineSpeed','RPMValue','engineRpm'],['map','mapValue','manifoldPressure','mapFast','mapSlow','manifoldAbsolutePressure'],['tps','TPSValue','tps1','throttlePosition','throttlePos','pedalPosition'],['afr','AFRValue','afr1','afr2','airFuelRatio'],['lambda','lambda1','lambda2'],['clt','coolant','coolantTemperature','cltValue'],['iat','intake','mat','intakeAirTemperature','iatValue'],['batteryVoltage','VBatt','battery','batt'],['fuelLoad','ignitionLoad','ignLoad','engineLoad','load','veLoad','fuelingLoad']];
@@ -129,7 +128,7 @@ function updateMixtureVisibility(d){
  const afr=has(3),lambda=has(4);
  $('stim-box-afr').hidden=!afr;$('stim-box-lambda').hidden=!lambda;
  const l=stimInputs[4].input;l.type=afr?'hidden':'range';l.min=.6;l.max=1.4;l.step=.001;
- $('stim-mixture-settings').hidden=!afr&&!lambda;
+ 
  for(const i of [3,4])bindingSelects[i].parentElement.hidden=!(i===3?afr:lambda);
  syncMixture();
 }
@@ -175,33 +174,72 @@ requestAnimationFrame(driveTick);
 $('stim-profile').onchange=()=>{stopDrive();driveElapsed=0;if($('stim-profile').value!=='manual')setStim(drivingSample($('stim-profile').value,0));};
 $('stim-play').onclick=()=>{if(driving){stopDrive();return;}if($('stim-profile').value==='manual')$('stim-profile').value='street';$('stim-enable').checked=true;driveStarted=performance.now()-driveElapsed*1000;lastDriveTick=0;driving=true;$('stim-play').textContent='Pause drive';$('stim-play').setAttribute('aria-pressed','true');setStim(drivingSample($('stim-profile').value,driveElapsed));};
 $('stim-enable').onchange=()=>{if(!$('stim-enable').checked)stopDrive();sendStim();};
-let engineBuild={...defaultBuild};
+let engineBuild={...defaultBuild},preferredBoost=defaultBuild.boostPsi;
 const buildKeys=['boostPsi','redline','spoolRpm','fullBoostRpm','idleRpm','idleMap','displacement','mass','ambientKpa'];
-function applyBuild(restart=true){
- const wasDriving=driving,mode=$('stim-profile').value;
+const buildStorageKey='brick-playground-engine-build-v1',buildDialog=$('build-dialog');
+const aspirationNames={na:'N/A',turbo:'Turbo',roots:'Roots / twin-screw',centrifugal:'Centrifugal'};
+let savedBuild=false;
+function readBuildDraft(){
  const input={aspiration:$('build-aspiration').value};
- for(const key of buildKeys){const value=Number($('build-'+key).value);input[key]=$('build-'+key).value!==''&&Number.isFinite(value)?value:engineBuild[key];}
- const rememberedBoost=input.boostPsi;
- engineBuild=configureDrivingBuild(input);
- for(const key of buildKeys)if(key!=='boostPsi'||engineBuild.aspiration!=='na')$('build-'+key).value=engineBuild[key];
- if(engineBuild.aspiration==='na')$('build-boostPsi').value=rememberedBoost;
- $('build-boost-row').hidden=engineBuild.aspiration==='na';$('build-spool-row').hidden=$('build-full-row').hidden=engineBuild.aspiration!=='turbo';
- const boostLimit=Math.min(28,(300-engineBuild.ambientKpa)/6.894757);
- const slider=$('build-boost-slider');slider.max=String(boostLimit);slider.value=String(engineBuild.boostPsi);
- $('build-boostPsi').max=String(boostLimit);$('build-boost-max').textContent=boostLimit.toFixed(1).replace(/\.0$/,'')+' psi';
- for(const button of document.querySelectorAll('[data-aspiration]'))button.setAttribute('aria-pressed',String(button.dataset.aspiration===engineBuild.aspiration));
- $('build-summary').textContent=(engineBuild.ambientKpa+engineBuild.boostPsi*6.894757).toFixed(0)+' kPa max MAP  /  '+engineBuild.redline+' RPM';
- if(restart){stopDrive(false);driveElapsed=0;if(mode!=='manual'){setStim(drivingSample(mode,0));if(wasDriving){driveStarted=performance.now();lastDriveTick=0;driving=true;$('stim-play').textContent='Pause drive';$('stim-play').setAttribute('aria-pressed','true');}}else setStim(buildPreset(engineBuild,'idle'));}
+ for(const key of buildKeys){const el=$('build-'+key);const value=Number(el.value);input[key]=el.value!==''&&Number.isFinite(value)?value:(key==='boostPsi'?preferredBoost:engineBuild[key]);}
+ return input;
 }
-for(const key of buildKeys)$('build-'+key).addEventListener('change',()=>applyBuild());
-for(const button of document.querySelectorAll('[data-aspiration]'))button.addEventListener('click',()=>{$('build-aspiration').value=button.dataset.aspiration;applyBuild();});
-$('build-boost-slider').addEventListener('input',()=>{$('build-boostPsi').value=$('build-boost-slider').value;});
-$('build-boost-slider').addEventListener('change',()=>applyBuild());
-
-$('build-aspiration').addEventListener('change',()=>applyBuild());
-$('build-fuel').addEventListener('change',()=>{const value=$('build-fuel').value;if(value==='custom'){$('stim-mixture-settings').hidden=false;$('stim-stoich').focus();return;}$('stim-stoich').value=value;$('stim-stoich').dispatchEvent(new Event('change'));});
-$('stim-stoich').addEventListener('change',()=>{const value=Number($('stim-stoich').value);$('build-fuel').value=['14.7','14.1','9.8','6.45'].find(x=>Math.abs(Number(x)-value)<.001)||'custom';});
-applyBuild(false);
+function fuelChoice(value){return ['14.7','14.1','9.8','6.45'].find(x=>Math.abs(Number(x)-value)<.001)||'custom';}
+function fillBuildDraft(build,boost,fuel){
+ $('build-aspiration').value=build.aspiration;
+ for(const key of buildKeys)$('build-'+key).value=key==='boostPsi'?boost:build[key];
+ $('stim-stoich').value=fuel;$('build-fuel').value=fuelChoice(fuel);
+ renderBuildDraft();
+}
+function renderBuildDraft(){
+ const input=readBuildDraft(),b=normalizeBuild(input);
+ const boostLimit=Math.min(28,(300-b.ambientKpa)/6.894757);
+ const slider=$('build-boost-slider');slider.max=String(boostLimit);slider.value=String(b.aspiration==='na'?Math.max(0,Math.min(boostLimit,input.boostPsi)):b.boostPsi);
+ $('build-boostPsi').max=String(boostLimit);$('build-boost-max').textContent=boostLimit.toFixed(1).replace(/\.0$/,'')+' psi';
+ $('build-boost-row').hidden=b.aspiration==='na';$('build-spool-row').hidden=$('build-full-row').hidden=b.aspiration!=='turbo';
+ for(const button of document.querySelectorAll('[data-aspiration]'))button.setAttribute('aria-pressed',String(button.dataset.aspiration===b.aspiration));
+ $('build-summary').textContent=(b.ambientKpa+b.boostPsi*6.894757).toFixed(0)+' kPa max MAP  /  '+b.redline+' RPM';
+}
+function showActiveBuild(){
+ $('build-active').textContent=aspirationNames[engineBuild.aspiration]+(engineBuild.aspiration==='na'?'':' · '+Number(engineBuild.boostPsi.toFixed(2))+' psi');
+}
+function persistBuild(){
+ savedBuild=true;
+ try{localStorage.setItem(buildStorageKey,JSON.stringify({version:1,build:engineBuild,preferredBoost,stoich:stoichAFR}));$('build-storage-status').textContent='Saved on this browser only.';}catch{$('build-storage-status').textContent='Storage unavailable; settings last for this session.';}
+}
+function commitBuild(persist=true){
+ const input=readBuildDraft(),b=normalizeBuild(input),fuel=Number($('stim-stoich').value);
+ if(!Number.isFinite(fuel)||fuel<5||fuel>20){$('build-storage-status').textContent='Enter a stoichiometric AFR from 5 to 20.';$('stim-stoich').focus();return false;}
+ const changed=JSON.stringify(engineBuild)!==JSON.stringify(b),wasDriving=driving,mode=$('stim-profile').value;
+ preferredBoost=Math.max(0,Math.min(28,input.boostPsi));
+ engineBuild=configureDrivingBuild(b);
+ applyStoich(fuel);
+ if(changed){stopDrive(false);driveElapsed=0;if(mode!=='manual'){setStim(drivingSample(mode,0));if(wasDriving){driveStarted=performance.now();lastDriveTick=0;driving=true;$('stim-play').textContent='Pause drive';$('stim-play').setAttribute('aria-pressed','true');}}else setStim(buildPreset(engineBuild,'idle'));}
+ showActiveBuild();if(persist)persistBuild();return true;
+}
+function openBuild(){
+ fillBuildDraft(engineBuild,engineBuild.aspiration==='na'?preferredBoost:engineBuild.boostPsi,stoichAFR);
+ $('build-storage-status').textContent='Saved on this browser only.';
+ if(!buildDialog.open)buildDialog.showModal();
+}
+function dismissBuild(){
+ if(!savedBuild){fillBuildDraft(defaultBuild,defaultBuild.boostPsi,14.7);if(!commitBuild())return;}
+ buildDialog.close();
+}
+$('build-open').onclick=openBuild;$('build-close').onclick=dismissBuild;
+buildDialog.addEventListener('cancel',e=>{e.preventDefault();dismissBuild();});
+$('build-save').onclick=()=>{if(commitBuild())buildDialog.close();};
+$('build-defaults').onclick=()=>{fillBuildDraft(defaultBuild,defaultBuild.boostPsi,14.7);if(commitBuild())buildDialog.close();};
+for(const key of buildKeys)$('build-'+key).addEventListener('change',renderBuildDraft);
+for(const button of document.querySelectorAll('[data-aspiration]'))button.addEventListener('click',()=>{$('build-aspiration').value=button.dataset.aspiration;renderBuildDraft();});
+$('build-boost-slider').addEventListener('input',()=>{$('build-boostPsi').value=$('build-boost-slider').value;renderBuildDraft();});
+$('build-aspiration').addEventListener('change',renderBuildDraft);
+$('build-fuel').addEventListener('change',()=>{const value=$('build-fuel').value;if(value==='custom'){$('stim-stoich').focus();return;}$('stim-stoich').value=value;});
+$('stim-stoich').addEventListener('input',()=>{$('build-fuel').value=fuelChoice(Number($('stim-stoich').value));});
+try{const saved=JSON.parse(localStorage.getItem(buildStorageKey)||'null');if(saved?.version===1&&saved.build&&typeof saved.build==='object'){engineBuild=configureDrivingBuild(saved.build);preferredBoost=Number.isFinite(saved.preferredBoost)?Math.max(0,Math.min(28,saved.preferredBoost)):engineBuild.boostPsi;const fuel=Number(saved.stoich);if(Number.isFinite(fuel)&&fuel>=5&&fuel<=20)applyStoich(fuel);savedBuild=true;}}catch{}
+fillBuildDraft(engineBuild,engineBuild.aspiration==='na'?preferredBoost:engineBuild.boostPsi,stoichAFR);
+showActiveBuild();setStim(buildPreset(engineBuild,'idle'));
+if(!savedBuild)openBuild();
 for(const id of ['idle','cruise','pull','stop'])$('stim-'+id).onclick=()=>{stopDrive();driveElapsed=0;$('stim-profile').value='manual';$('stim-enable').checked=true;setStim(buildPreset(engineBuild,id));};
 $('restart').onclick=()=>{if(embedded)tellParent('brick-native-restart');else location.reload();};start.onclick=boot;
 if(embedded){const software=document.querySelector('a[href="?sw=1"]');software?.addEventListener('click',e=>{e.preventDefault();tellParent('brick-native-restart',{software:true});});}
