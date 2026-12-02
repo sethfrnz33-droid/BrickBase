@@ -56,8 +56,8 @@ try{
  console.log('Separate native screen crops and physical aspect ratios verified:',JSON.stringify(geometry));
  const msqTest=await page.evaluate(async()=>{const {parseMsq,encodeMsq}=await import('/playground/msq.mjs');const raw=await (await fetch('/playground/sample.ini')).text();const tune=parseMsq('<msq><versionInfo signature="BrickOS playground example"/><page number="0"><constant name="demoGain">42</constant></page></msq>');const r=encodeMsq(raw,{},tune,{native:true});return {imported:r.imported,first:r.pages.get(1)?.[0]};});assert.deepEqual(msqTest,{imported:1,first:42});
  const before=Number(await page.locator('#s-frames').textContent());
- await page.keyboard.down('KeyE');await page.waitForFunction(()=>document.querySelector('#shoulder-combo').dataset.held==='true');await page.keyboard.up('KeyE');await page.waitForFunction(()=>document.querySelector('#shoulder-combo').dataset.held==='false');
- await page.keyboard.press('ArrowDown');await page.keyboard.press('x');
+ await rootPage.keyboard.down('KeyE');await page.waitForFunction(()=>document.querySelector('#shoulder-combo').dataset.held==='true');await rootPage.keyboard.up('KeyE');await page.waitForFunction(()=>document.querySelector('#shoulder-combo').dataset.held==='false');
+ await rootPage.keyboard.press('ArrowDown');await rootPage.keyboard.press('x');
  await page.waitForFunction(n=>Number(document.querySelector('#s-frames')?.textContent)>n+10,before,{timeout:60000});
  const manifest=JSON.parse(await readFile(resolve(root,'playground/native/manifest.json'),'utf8'));
  assert.equal(manifest.stimProtocol,2,"Native simulator protocol must be verified before publishing");
