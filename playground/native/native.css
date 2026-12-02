@@ -207,3 +207,48 @@ body.embedded-kiosk footer{margin:8px 0}
 @media(min-width:650px){body.embedded-kiosk .console{--screen-size:400px}}
 @media(max-width:730px){body.embedded-kiosk .drive-workspace{grid-template-columns:minmax(0,1fr)}body.embedded-kiosk .kiosk-bar{display:grid}body.embedded-kiosk .drive-workspace .console{max-width:600px;margin:auto}}
 @container(min-width:650px){body.embedded-kiosk .upper-display{width:min(400px,calc(100cqw - 240px))}body.embedded-kiosk .lower-display{width:calc(min(400px,100cqw - 240px)*.8)}}
+
+/* New Nintendo 3DS XL, straight-on open reference.
+   Front photo proportions: lid and base approximately equal widths/heights;
+   active top LCD ~67% of shell width, bottom ~53.6%, same physical pixel pitch.
+   All controls use shell-relative coordinates, never viewport breakpoints. */
+body .drive-workspace .console,body.embedded-kiosk .drive-workspace .console{container-type:inline-size;width:100%;max-width:620px;min-width:0;margin:0 auto;position:relative}
+body .console .lid,body .console .shell{position:relative;display:block;width:100%;box-sizing:border-box;padding:0;border:1px solid #606665;background:linear-gradient(140deg,#484d4d,#313535 65%,#242828);box-shadow:inset 0 1px 1px #a4aaaa65,0 3px 6px #0007;overflow:hidden}
+body .console .lid{aspect-ratio:1/.51;border-radius:9% 9% 2% 2% / 17% 17% 4% 4%}
+body .console .shell{aspect-ratio:1/.50;border-radius:2% 2% 10% 10% / 4% 4% 19% 19%;margin:0}
+body .console .upper-display,body.embedded-kiosk .console .upper-display{position:absolute;top:15.5%;left:50%;transform:translateX(-50%);width:67%;height:auto;padding:0;margin:0;border:0;border-radius:0;box-shadow:0 0 0 1.6cqw #171b1c,0 0 0 2cqw #555a5a;overflow:hidden;background:#050505;box-sizing:content-box}
+body .console .lower-display,body.embedded-kiosk .console .lower-display{position:absolute;top:7%;left:50%;transform:translateX(-50%);width:53.6%;height:auto;padding:0;margin:0;border:0;border-radius:0;box-shadow:0 0 0 1.7cqw #161919,0 0 0 2cqw #535858;overflow:hidden;background:#050505;box-sizing:content-box}
+body .console .upper-display canvas{display:block;width:100%;height:auto;aspect-ratio:5/3}
+body .console .lower-display canvas{display:block;width:100%;height:auto;aspect-ratio:4/3}
+body .console .camera{position:absolute;top:3%;left:50%;width:2.8cqw;height:2.8cqw;border:1px solid #5a6264;box-shadow:inset 0 0 0 .5cqw #17191a;background:#0a0d0f;border-radius:50%}
+body .console .speaker{width:5.2cqw;height:7.4cqw;top:53%;background:radial-gradient(circle,#151819 22%,transparent 27%) 0 0/2.3cqw 2.3cqw;opacity:.85}
+body .console .speaker-left{left:4.1%}body .console .speaker-right{right:4.1%}
+body .console .hinge{width:100%;height:5.8cqw;margin:0;position:relative;z-index:2;border:1px solid #5b6161;border-radius:3cqw;background:linear-gradient(#222626,#565a5a 25%,#393d3d 58%,#222626 90%);box-shadow:0 1px 2px #0007}
+body .console .hinge::before,body .console .hinge::after{content:"";position:absolute;top:0;bottom:0;width:10%;border-right:1px solid #252929;border-left:1px solid #252929}body .console .hinge::before{left:0}body .console .hinge::after{right:0}
+body .console .control-deck{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;display:block;pointer-events:none}
+body .console .left,body .console .right{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;display:block;pointer-events:none}
+body .console .stick,body .console .cross{position:absolute;transform:translate(-50%,-50%);margin:0;pointer-events:auto}
+body .console .left .stick{left:10.5%;top:23%;width:13.5cqw;height:13.5cqw;border:1px solid #606666;background:#282d2d;box-shadow:inset 0 1px 4px #0008}
+body .console .left .stick span{width:72%;height:72%;background:radial-gradient(circle at 35% 25%,#949a98,#727876 72%,#555a58);border:1px solid #a5aaa8;box-shadow:0 2px 3px #0008}
+body .console .left .dpad{left:10.5%;top:54%;width:12cqw;height:12cqw;grid-template-columns:repeat(3,4cqw);grid-template-rows:repeat(3,4cqw);gap:0;filter:drop-shadow(0 1px 1px #0009)}
+body .console .dpad::before{content:"";position:absolute;left:33.333%;top:33.333%;width:33.333%;height:33.333%;background:#222626;pointer-events:none}
+body .console .dpad button{position:relative;width:4cqw;height:4cqw;padding:0;font-size:2cqw;border:0;border-radius:0;background:#222626;color:#929998;box-shadow:none;z-index:1}
+body .console .dpad .north{border-radius:2px 2px 0 0}.console .dpad .south{border-radius:0 0 2px 2px}.console .dpad .west{border-radius:2px 0 0 2px}.console .dpad .east{border-radius:0 2px 2px 0}
+body .console .right .stick.small{display:grid;left:84.2%;top:12%;width:4.4cqw;height:4.4cqw;border:1px solid #656b6b;background:#1b1f1f}
+body .console .right .stick.small span{width:77%;height:77%;background:#828987;border:0}
+body .console .right .abxy{left:89.4%;top:34%;width:15cqw;height:15cqw;grid-template-columns:repeat(3,5cqw);grid-template-rows:repeat(3,5cqw);gap:0}
+body .console .abxy button{width:4.65cqw;height:4.65cqw;justify-self:center;align-self:center;border-radius:50%;font:700 2.5cqw/1 Arial,sans-serif;padding:0;background:linear-gradient(#444949,#222626);border:1px solid #646b6a;box-shadow:0 1px 2px #0008}
+body .console .abxy .north{color:#70a6de}body .console .abxy .west{color:#80bd9b}body .console .abxy .east{color:#d48383}body .console .abxy .south{color:#dbca75}
+body .console .system{position:absolute;left:83.3%;top:62%;display:flex;flex-direction:column;align-items:flex-start;gap:2.3cqw;padding:0;margin:0}
+body .console .system button{display:flex;align-items:center;gap:.7cqw;flex-shrink:0;padding:0;border:0;box-shadow:none;border-radius:0;background:transparent;color:#b6bdbc;font:600 1.75cqw/1 Arial,sans-serif;white-space:nowrap}
+body .console .system button::before{content:"";width:3cqw;height:3cqw;border-radius:50%;background:linear-gradient(#3b4040,#1c2020);border:1px solid #606666;box-shadow:0 1px 1px #0008}
+body .console .home-mark{position:absolute;left:50%;bottom:1.2%;transform:translateX(-50%);width:6.3cqw;height:3.6cqw;border-radius:2cqw;background:#242929;border:1px solid #585e5d;color:#7d8583;font:700 2.4cqw/1 Arial,sans-serif;display:grid;place-items:center}
+body .console .shell-lights{position:absolute;right:7%;bottom:0;width:8%;height:.65cqw;background:linear-gradient(90deg,#64c9e3 0 15%,transparent 15% 65%,#9ddd35 65% 80%,transparent 80%);pointer-events:none}
+/* Shoulder inputs are an external accessibility strip, not oversized shell geometry. */
+body .console .shoulders{position:static;margin:9px 0 0;padding:0;display:flex;justify-content:center;gap:7px}
+body .console .shoulders button,body .console .shoulders #shoulder-combo{width:auto;min-width:14%;height:auto;padding:6px 10px;border-radius:4px;font-size:.72rem}
+body .console .shoulders #shoulder-combo{min-width:24%}
+body .console button.pressed,body .console button:active,body .console #shoulder-combo[data-held=true]{background:#9ddd35;color:#101810;border-color:#9ddd35}
+body .console .system button.pressed::before,body .console .system button:active::before{background:#9ddd35}
+body .console .diagnostics{margin-top:7px}
+@media(max-width:730px){body .drive-workspace .console,body.embedded-kiosk .drive-workspace .console{max-width:540px}}
