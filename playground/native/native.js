@@ -1,4 +1,4 @@
-import {drivingSample} from './driving-profiles.mjs?v=10';
+import {drivingSample,configureDrivingBuild,defaultBuild,buildPreset} from './driving-profiles.mjs?v=11-build';
 import {readMsq,encodeMsq,loadPreview} from '../msq.mjs';
 const embedded=window.parent!==window&&new URLSearchParams(location.search).get('embedded')==='1';
 if(embedded)document.body.classList.add('embedded-kiosk');
@@ -175,7 +175,26 @@ requestAnimationFrame(driveTick);
 $('stim-profile').onchange=()=>{stopDrive();driveElapsed=0;if($('stim-profile').value!=='manual')setStim(drivingSample($('stim-profile').value,0));};
 $('stim-play').onclick=()=>{if(driving){stopDrive();return;}if($('stim-profile').value==='manual')$('stim-profile').value='street';$('stim-enable').checked=true;driveStarted=performance.now()-driveElapsed*1000;lastDriveTick=0;driving=true;$('stim-play').textContent='Pause drive';$('stim-play').setAttribute('aria-pressed','true');setStim(drivingSample($('stim-profile').value,driveElapsed));};
 $('stim-enable').onchange=()=>{if(!$('stim-enable').checked)stopDrive();sendStim();};
-for(const [id,v] of Object.entries({idle:[850,35,3,14.7,1,87,29,13.8,30],cruise:[2800,65,25,14.7,1,87,31,13.8,55],pull:[6500,180,100,12,.82,92,45,13.6,125],stop:[0,100,0,14.7,1,87,29,12.5,0]}))$('stim-'+id).onclick=()=>{stopDrive();driveElapsed=0;$('stim-profile').value='manual';$('stim-enable').checked=true;setStim(v);};
+let engineBuild={...defaultBuild};
+const buildKeys=['boostPsi','redline','spoolRpm','fullBoostRpm','idleRpm','idleMap','displacement','mass','ambientKpa'];
+function applyBuild(restart=true){
+ const previousAspiration=engineBuild.aspiration,wasDriving=driving,mode=$('stim-profile').value;
+ const input={aspiration:$('build-aspiration').value};
+ for(const key of buildKeys){const value=Number($('build-'+key).value);input[key]=$('build-'+key).value!==''&&Number.isFinite(value)?value:engineBuild[key];}
+ const rememberedBoost=input.boostPsi;
+ engineBuild=configureDrivingBuild(input);
+ for(const key of buildKeys)if(key!=='boostPsi'||engineBuild.aspiration!=='na')$('build-'+key).value=engineBuild[key];
+ if(engineBuild.aspiration==='na')$('build-boostPsi').value=rememberedBoost||16.25;
+ $('build-boost-row').hidden=engineBuild.aspiration==='na';$('build-spool-row').hidden=$('build-full-row').hidden=engineBuild.aspiration!=='turbo';
+ $('build-summary').textContent='Max MAP '+(engineBuild.ambientKpa+engineBuild.boostPsi*6.894757).toFixed(1)+' kPa absolute · '+engineBuild.redline+' RPM limit';
+ if(restart){stopDrive(false);driveElapsed=0;if(mode!=='manual'){setStim(drivingSample(mode,0));if(wasDriving){driveStarted=performance.now();lastDriveTick=0;driving=true;$('stim-play').textContent='Pause drive';$('stim-play').setAttribute('aria-pressed','true');}}else setStim(buildPreset(engineBuild,'idle'));}
+}
+for(const key of buildKeys)$('build-'+key).addEventListener('change',()=>applyBuild());
+$('build-aspiration').addEventListener('change',()=>applyBuild());
+$('build-fuel').addEventListener('change',()=>{const value=$('build-fuel').value;if(value==='custom'){$('stim-mixture-settings').hidden=false;$('stim-stoich').focus();return;}$('stim-stoich').value=value;$('stim-stoich').dispatchEvent(new Event('change'));});
+$('stim-stoich').addEventListener('change',()=>{const value=Number($('stim-stoich').value);$('build-fuel').value=['14.7','14.1','9.8','6.45'].find(x=>Math.abs(Number(x)-value)<.001)||'custom';});
+applyBuild(false);
+for(const id of ['idle','cruise','pull','stop'])$('stim-'+id).onclick=()=>{stopDrive();driveElapsed=0;$('stim-profile').value='manual';$('stim-enable').checked=true;setStim(buildPreset(engineBuild,id));};
 $('restart').onclick=()=>{if(embedded)tellParent('brick-native-restart');else location.reload();};start.onclick=boot;
 if(embedded){const software=document.querySelector('a[href="?sw=1"]');software?.addEventListener('click',e=>{e.preventDefault();tellParent('brick-native-restart',{software:true});});}
 window.addEventListener('message',e=>{
