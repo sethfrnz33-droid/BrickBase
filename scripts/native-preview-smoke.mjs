@@ -12,7 +12,7 @@ const server=createServer(async(req,res)=>{
   if(path!==root&&!path.startsWith(root+sep))throw Error('bad path');
   if((await stat(path)).isDirectory())path=resolve(path,'index.html');
   const data=await readFile(path);
-  res.writeHead(200,{'content-type':types[extname(path)]||'application/octet-stream','cross-origin-opener-policy':'same-origin','cross-origin-embedder-policy':'require-corp','cross-origin-resource-policy':'same-origin','content-security-policy':"default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});res.end(req.method==='HEAD'?undefined:data);
+  res.writeHead(200,{'content-type':types[extname(path)]||'application/octet-stream','cross-origin-opener-policy':'same-origin','cross-origin-embedder-policy':'require-corp','cross-origin-resource-policy':'same-origin','content-security-policy':"default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"});res.end(req.method==='HEAD'?undefined:data);
  }catch{res.writeHead(404);res.end();}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -20,7 +20,7 @@ const base='http://127.0.0.1:'+server.address().port;
 let browser;
 try{
  browser=await chromium.launch({headless:true,args:['--disable-dev-shm-usage','--no-sandbox']});
- const page=await browser.newPage({viewport:{width:1100,height:1000}});
+ const rootPage=await browser.newPage({viewport:{width:1440,height:1000}});let page=rootPage;
  page.on('console',msg=>{if(msg.type()==='error')console.log('browser:',msg.text());});
  page.on('pageerror',e=>console.log('page error:',e.message));
  await page.route('**/*',r=>{const u=new URL(r.request().url());return u.origin===base||u.protocol==='blob:'||u.protocol==='data:'?r.continue():r.abort();});
@@ -32,9 +32,20 @@ try{
  const fixture=await readFile(resolve(root,'playground/sample.ini'),'utf8');
  assert.match(fixture,/\[Menu\]\s*menuDialog\s*=\s*main\b/i,'Native demo must declare its main menu');
  const mixtureFixture=fixture.replace('demoGain = scalar','useMetricOnInterface = bits, U08, 2, [0:0], "Imperial", "Metric"\nfuelAlgorithm = bits, U08, 2, [1:2], "MAP", "TPS", "MAF", "Other"\nveOverrideMode = bits, U08, 2, [3:4], "None", "MAP", "TPS", "Other"\ndemoGain = scalar').replace('loadBins = array, U16, 12, [4], "kPa", 1, 0, 20, 100, 0','loadBins = array, U16, 12, [4], "kPa", {!(veOverrideMode == 1 || (veOverrideMode == 0 && fuelAlgorithm == 0)) || useMetricOnInterface ? 1 : 0.145038}, 0, 20, 100, 0').replace('yBins = loadBins, map','yBins = loadBins, mapDisplay').replace('rpmK = { rpm / 1000 }','mapDisplay = { useMetricOnInterface ? map : map * 0.145038 }\nrpmK = { rpm / 1000 }').replace('ochBlockSize = 12','ochBlockSize = 14').replace('rpmK = { rpm / 1000 }','lambda = scalar, U16, 12, "", 0.001, 0\nrpmK = { rpm / 1000 }');
- await page.locator('#brick-ini').setInputFiles({name:'mixture-test.ini',mimeType:'text/plain',buffer:Buffer.from(mixtureFixture)});
+ await rootPage.goto(base+'/playground/?sw=1');
+ assert.equal(await rootPage.evaluate(()=>crossOriginIsolated),true);
+ await rootPage.locator('#lab-status').filter({hasText:'Local analysis complete'}).waitFor({timeout:30000});
+ await rootPage.locator('#ini').setInputFiles({name:'mixture-test.ini',mimeType:'text/plain',buffer:Buffer.from(mixtureFixture)});
+ await rootPage.locator('#lab-status').filter({hasText:'Local analysis complete'}).waitFor({timeout:30000});
+ const child=await rootPage.locator('#ds-frame').elementHandle();page=await child.contentFrame();
+ await page.waitForSelector('body.embedded-kiosk');
+ assert.equal(await page.evaluate(()=>crossOriginIsolated),true);
+ assert.equal(await page.locator('#brick-ini').isVisible(),false);
+ assert.equal(await page.locator('#brick-msq').isVisible(),false);
  await page.locator('#cpu-clock').selectOption('50');
- await page.locator('#demo').click();
+ await rootPage.locator('#native-launch').click();
+ assert.equal(new URL(rootPage.url()).pathname,'/playground/');
+ console.log('Single-page kiosk: shared uploaded INI, no duplicate file pickers, isolated native frame.');
  await page.waitForFunction(()=>document.querySelector('#s-status')?.classList.contains('good')&&Number(document.querySelector('#s-frames')?.textContent)>15,{},{timeout:180000});
  await page.waitForFunction(()=>{const c=document.querySelector('#screen'),ctx=c.getContext('2d');if(!ctx)return false;const d=ctx.getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=32)if(d[i]+d[i+1]+d[i+2]>80)n++;return n>100;},{},{timeout:60000});
  // Verify two independent native-ratio screens and exact source crops in software mode.
@@ -98,7 +109,7 @@ try{
   console.log('Native driving profile verified through guest RPM readback.');
   console.log('Native telemetry readback verified: RPM 850 -> 2800 -> 4200 -> 0, MAP 65 kPa.');
  }
- await page.screenshot({path:'native-preview-smoke.png',fullPage:true});
+ await rootPage.screenshot({path:'native-preview-smoke.png',fullPage:true});
  console.log('Native executable booted, rendered a nonblank framebuffer and continued emulating after input.');
  }catch(error){
  const pages=browser?.contexts().flatMap(c=>c.pages())||[];
