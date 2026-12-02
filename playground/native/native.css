@@ -269,3 +269,6 @@ body.embedded-kiosk .kiosk-launch{flex-basis:320px}
  body .drive-workspace .console,body.embedded-kiosk .drive-workspace .console{max-width:920px}
  body .drive-workspace .engine-stim,body.embedded-kiosk .drive-workspace .engine-stim{max-width:920px;margin:0 auto}
 }
+
+/* Engine build controls stay beside the actual handheld. */
+.build-setup{margin:0 0 12px;padding:10px}.build-setup summary{font-weight:750;color:#b2e975;cursor:pointer}.build-setup .help{text-align:left;margin:6px 0;font-size:.72rem}.build-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.build-grid label{display:grid;gap:4px;font-size:.72rem;min-width:0}.build-grid .build-wide{grid-column:1/-1}.build-grid select,.build-grid input{min-width:0;width:100%;font:inherit;color:#e5e8e5;background:#101c18;border:1px solid #496450;border-radius:3px;padding:6px}.build-grid [hidden]{display:none!important}#build-summary{color:#b2e975;font-variant-numeric:tabular-nums}
