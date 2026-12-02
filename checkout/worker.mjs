@@ -595,6 +595,14 @@ export async function handleRequest(request,env,stripeFetch,accessFetch,carrierF
 export async function productionRequest(request,env,stripeFetch,accessFetch,carrierFetch){
  const url=new URL(request.url),path=url.pathname;
  if(path==="/api/compatibility/share")return compatibilityShare(request,env);
+ if(["/playground/","/playground/index.html","/playground"].includes(path)&&["https://brickecu.com","https://www.brickecu.com"].includes(url.origin)&&["GET","HEAD"].includes(request.method)){
+  const asset=await env.ASSETS.fetch(request);if(!asset.ok)return asset;
+  const h=new Headers(asset.headers);
+  h.set("cross-origin-opener-policy","same-origin");h.set("cross-origin-embedder-policy","require-corp");h.set("cross-origin-resource-policy","same-origin");
+  h.set("permissions-policy","cross-origin-isolated=(self), camera=(), microphone=(), geolocation=(), usb=(), serial=(), bluetooth=()");
+  h.set("referrer-policy","no-referrer");h.set("x-content-type-options","nosniff");
+  return new Response(asset.body,{status:asset.status,headers:h});
+ }
  if(path.startsWith("/playground/native/")){
   if(!["https://brickecu.com","https://www.brickecu.com"].includes(url.origin)||!["GET","HEAD"].includes(request.method))return json({error:"Not found"},404);
   const relative=path.slice("/playground/native/".length);
@@ -607,7 +615,7 @@ export async function productionRequest(request,env,stripeFetch,accessFetch,carr
   h.set("cross-origin-resource-policy","same-origin");
   h.set("referrer-policy","no-referrer");h.set("x-content-type-options","nosniff");
   h.set("permissions-policy","camera=(), microphone=(), geolocation=(), usb=(), serial=(), bluetooth=()");
-  h.set("content-security-policy","default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+  h.set("content-security-policy","default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'");
   if(relative.endsWith(".wasm"))h.set("content-type","application/wasm");
   return new Response(asset.body,{status:asset.status,headers:h});
  }
@@ -618,7 +626,7 @@ export async function productionRequest(request,env,stripeFetch,accessFetch,carr
   if(!["index.html","app.js","app.css","core.mjs","ini-fast-cache.mjs"].includes(filename))return json({error:"Not found"},404);
   const asset=await env.ASSETS.fetch(new Request(url.origin+"/playground/browser/"+(filename==="index.html"?"":filename),{method:request.method}));
   if(!asset.ok)return asset;
-  const hdr=new Headers(asset.headers);hdr.set("access-control-allow-origin","*");hdr.set("cross-origin-resource-policy","cross-origin");hdr.set("referrer-policy","no-referrer");hdr.set("x-content-type-options","nosniff");
+  const hdr=new Headers(asset.headers);hdr.set("access-control-allow-origin","*");hdr.set("cross-origin-resource-policy","cross-origin");hdr.set("cross-origin-embedder-policy","require-corp");hdr.set("referrer-policy","no-referrer");hdr.set("x-content-type-options","nosniff");
   hdr.set("content-type",filename.endsWith(".mjs")||filename.endsWith(".js")?"text/javascript; charset=utf-8":filename.endsWith(".css")?"text/css; charset=utf-8":"text/html; charset=utf-8");
   hdr.set("content-security-policy","default-src 'none'; script-src https://brickecu.com https://www.brickecu.com; style-src https://brickecu.com https://www.brickecu.com 'unsafe-inline'; img-src https://brickecu.com https://www.brickecu.com data: blob:; font-src https://brickecu.com https://www.brickecu.com data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors https://brickecu.com https://www.brickecu.com");
   return new Response(asset.body,{status:asset.status,headers:hdr});
