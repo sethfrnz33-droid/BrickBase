@@ -178,18 +178,26 @@ $('stim-enable').onchange=()=>{if(!$('stim-enable').checked)stopDrive();sendStim
 let engineBuild={...defaultBuild};
 const buildKeys=['boostPsi','redline','spoolRpm','fullBoostRpm','idleRpm','idleMap','displacement','mass','ambientKpa'];
 function applyBuild(restart=true){
- const previousAspiration=engineBuild.aspiration,wasDriving=driving,mode=$('stim-profile').value;
+ const wasDriving=driving,mode=$('stim-profile').value;
  const input={aspiration:$('build-aspiration').value};
  for(const key of buildKeys){const value=Number($('build-'+key).value);input[key]=$('build-'+key).value!==''&&Number.isFinite(value)?value:engineBuild[key];}
  const rememberedBoost=input.boostPsi;
  engineBuild=configureDrivingBuild(input);
  for(const key of buildKeys)if(key!=='boostPsi'||engineBuild.aspiration!=='na')$('build-'+key).value=engineBuild[key];
- if(engineBuild.aspiration==='na')$('build-boostPsi').value=rememberedBoost||16.25;
+ if(engineBuild.aspiration==='na')$('build-boostPsi').value=rememberedBoost;
  $('build-boost-row').hidden=engineBuild.aspiration==='na';$('build-spool-row').hidden=$('build-full-row').hidden=engineBuild.aspiration!=='turbo';
- $('build-summary').textContent='Max MAP '+(engineBuild.ambientKpa+engineBuild.boostPsi*6.894757).toFixed(1)+' kPa absolute · '+engineBuild.redline+' RPM limit';
+ const boostLimit=Math.min(28,(300-engineBuild.ambientKpa)/6.894757);
+ const slider=$('build-boost-slider');slider.max=String(boostLimit);slider.value=String(engineBuild.boostPsi);
+ $('build-boostPsi').max=String(boostLimit);$('build-boost-max').textContent=boostLimit.toFixed(1).replace(/\.0$/,'')+' psi';
+ for(const button of document.querySelectorAll('[data-aspiration]'))button.setAttribute('aria-pressed',String(button.dataset.aspiration===engineBuild.aspiration));
+ $('build-summary').textContent=(engineBuild.ambientKpa+engineBuild.boostPsi*6.894757).toFixed(0)+' kPa max MAP  /  '+engineBuild.redline+' RPM';
  if(restart){stopDrive(false);driveElapsed=0;if(mode!=='manual'){setStim(drivingSample(mode,0));if(wasDriving){driveStarted=performance.now();lastDriveTick=0;driving=true;$('stim-play').textContent='Pause drive';$('stim-play').setAttribute('aria-pressed','true');}}else setStim(buildPreset(engineBuild,'idle'));}
 }
 for(const key of buildKeys)$('build-'+key).addEventListener('change',()=>applyBuild());
+for(const button of document.querySelectorAll('[data-aspiration]'))button.addEventListener('click',()=>{$('build-aspiration').value=button.dataset.aspiration;applyBuild();});
+$('build-boost-slider').addEventListener('input',()=>{$('build-boostPsi').value=$('build-boost-slider').value;});
+$('build-boost-slider').addEventListener('change',()=>applyBuild());
+
 $('build-aspiration').addEventListener('change',()=>applyBuild());
 $('build-fuel').addEventListener('change',()=>{const value=$('build-fuel').value;if(value==='custom'){$('stim-mixture-settings').hidden=false;$('stim-stoich').focus();return;}$('stim-stoich').value=value;$('stim-stoich').dispatchEvent(new Event('change'));});
 $('stim-stoich').addEventListener('change',()=>{const value=Number($('stim-stoich').value);$('build-fuel').value=['14.7','14.1','9.8','6.45'].find(x=>Math.abs(Number(x)-value)<.001)||'custom';});
