@@ -5,6 +5,10 @@ on:
     paths:
       - 'playground/native-guest/**'
       - 'playground/sample.ini'
+      - 'playground/index.html'
+      - 'playground/lab.js'
+      - 'playground/lab.css'
+      - 'checkout/worker.mjs'
       - 'scripts/native-preview-smoke.mjs'
       - 'playground/native/driving-profiles.mjs'
       - 'scripts/driving-profiles-test.mjs'
