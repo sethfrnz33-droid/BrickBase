@@ -20,7 +20,18 @@ capture.addEventListener('change',async()=>{const f=capture.files?.[0];if(!f){fi
 $('msq').addEventListener('change',async()=>{const selected=$('msq').files?.[0];msq=null;if(!selected){analyze();return;}const id=generation;try{const parsed=await readMsq(selected);if(id!==generation)return;msq=parsed;analyze();}catch(e){$('msq-status').textContent=e.message;analyze();}});
 $('sample').addEventListener('click',sample);$('analyze').addEventListener('click',analyze);search.addEventListener('input',renderValues);
 
-function selectView(isBrowser){$('ds').hidden=isBrowser;$('browser').hidden=!isBrowser;$('ds-tab').setAttribute('aria-pressed',String(!isBrowser));$('browser-tab').setAttribute('aria-pressed',String(isBrowser));if(isBrowser&&!browserStarted){browserStarted=true;frame.src='/playground/browser/';}else if(isBrowser)sendFrame();}
+function selectView(isBrowser){
+ $('ds').hidden=isBrowser;$('browser').hidden=!isBrowser;
+ for(const [id,active] of [['ds-tab',!isBrowser],['browser-tab',isBrowser]]){
+  const button=$(id);button.setAttribute('aria-pressed',String(active));button.querySelector('.station-indicator').textContent=active?'SELECTED':'SELECT STATION';
+ }
+ if(isBrowser&&browserStarted)sendFrame();
+}
+$('browser-launch').addEventListener('click',()=>{
+ if(!browserStarted){browserStarted=true;frame.hidden=false;frame.src='/playground/browser/';$('browser-launch').textContent='Focus browser demo';}
+ else sendFrame();
+ frame.scrollIntoView({block:'start'});
+});
 $('ds-tab').addEventListener('click',()=>selectView(false));$('browser-tab').addEventListener('click',()=>selectView(true));
 $('report-download').addEventListener('click',()=>{if(!report)return;const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));const a=node('a');a.href=url;a.download='brickos-compatibility-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 $('consent').addEventListener('change',()=>$('send').disabled=!file||!$('consent').checked);
@@ -35,7 +46,9 @@ async function checkNative(){
 }
 $('native-launch').addEventListener('click',async()=>{
  if(!nativeAvailable)return;
+ if(!raw){$('native-status').textContent='Project is still loading. Try again when ready.';return;}
  const payload={raw,file:file?.name||'Sample definition',flags:activeFlags,fixture,demo,msq};
+ try{payload.flags=projectFlags();}catch(e){$('native-status').textContent=e.message;return;}
  try{await storePreview(payload);sessionStorage.removeItem('brickos-native-preview-v1');}catch{try{sessionStorage.setItem('brickos-native-preview-v1',JSON.stringify(payload));}catch{$('native-status').textContent='Local storage unavailable; select your INI and MSQ directly in the emulator.';return;}}
  location.assign('/playground/native/');
 });
