@@ -1,5 +1,6 @@
 
 import {readMsq} from "./msq.mjs";
+import {drivingSample,configureDrivingBuild,defaultBuild,buildPreset} from "./native/driving-profiles.mjs?v=11-build";
 const $=id=>document.getElementById(id),MAX=2097152,frame=$('native'),status=$('lab-status'),ini=$('ini'),capture=$('capture'),flags=$('flags'),search=$('search'),shareStatus=$('share-status');
 let file=null,raw='',fixture=null,msq=null,report=null,demo=false,worker=null,timer=null,generation=0,browserReady=false,browserStarted=false,activeFlags={},projectReading=false,msqReading=false,msqError='',projectRevision=0;
 function node(tag,value){const n=document.createElement(tag);if(value!==undefined)n.textContent=String(value);return n;}
@@ -20,7 +21,7 @@ capture.addEventListener('change',async()=>{const f=capture.files?.[0];if(!f){fi
 $('msq').addEventListener('change',async()=>{const selected=$('msq').files?.[0];msq=null;msqError='';msqReading=!!selected;if(!selected){analyze();return;}try{const parsed=await readMsq(selected);if($('msq').files?.[0]!==selected)return;msq=parsed;msqReading=false;analyze();}catch(e){if($('msq').files?.[0]!==selected)return;msqReading=false;msqError=e.message;$('msq-status').textContent=msqError;report=null;}});
 $('sample').addEventListener('click',sample);$('analyze').addEventListener('click',analyze);search.addEventListener('input',renderValues);
 
-let selectedStation='3ds',dsiEpoch=0,dsiRom=null,dsiReady=false,sharedStim=null,lastBrowserRevision=-1;
+let selectedStation='3ds',dsiEpoch=0,dsiRom=null,dsiReady=false,lastBrowserRevision=-1;
 const dsiFrame=$('dsi-frame'),dsiLabel=$('dsi-status'),dsiButton=$('dsi-launch');
 function postDsiRom(){if(dsiReady&&dsiRom&&dsiFrame.getAttribute('src'))dsiFrame.contentWindow.postMessage({type:'brick-dsi-local-rom',file:dsiRom},location.origin);}
 $('dsi-local-rom').addEventListener('change',()=>{dsiRom=$('dsi-local-rom').files?.[0]||null;if(dsiRom){dsiLabel.textContent='Using local NDS for this session';postDsiRom();}});
@@ -33,9 +34,33 @@ async function startDsi(){
   dsiReady=false;dsiFrame.hidden=false;dsiFrame.src='/playground/dsi/runtime/index.html?embedded=1&station='+Date.now();dsiLabel.textContent='Booting native DSi station…';dsiButton.textContent='Restart DSi';dsiButton.disabled=false;
  }catch(e){if(epoch===dsiEpoch){dsiLabel.textContent=e.message;dsiButton.disabled=false;}}
 }
-function sendSharedStim(){if(browserReady&&sharedStim&&sharedStim.revision===projectRevision)frame.contentWindow.postMessage({type:'brickos-preview-stim',values:sharedStim.values,readback:sharedStim.readback,enabled:sharedStim.enabled},'*');}
-function renderSharedStim(){$('shared-sim').hidden=false;const root=$('shared-sim-values');root.replaceChildren();if(!sharedStim||sharedStim.revision!==projectRevision){$('shared-sim-status').textContent='Start the 3DS station to configure the engine. Project and device states stay loaded when switching.';return;}$('shared-sim-status').textContent=sharedStim.enabled?'Synthetic engine signals · same Playground session':'Engine simulation disabled';for(const [i,label] of ['RPM','MAP','TPS','AFR','Lambda','CLT','IAT','Battery','Load'].entries()){const n=Number(sharedStim.values[i]);if(Number.isFinite(n)){const el=node('span',label+' '+n.toFixed(i===4?3:i===0?0:1));root.append(el);}}}
+const sharedEngine={build:{...defaultBuild},stoich:14.7,mode:'manual',playing:false,elapsed:0,anchor:performance.now(),enabled:true,values:buildPreset(defaultBuild,'idle'),bindings:[]};
+const aliases=[['rpm','engineSpeed','RPMValue','engineRpm'],['map','mapValue','manifoldPressure','mapFast','mapSlow','manifoldAbsolutePressure'],['tps','TPSValue','tps1','throttlePosition','throttlePos','pedalPosition'],['afr','AFRValue','afr1','afr2','airFuelRatio'],['lambda','lambda1','lambda2','lambdaValue'],['clt','coolant','coolantTemperature','cltValue'],['iat','intake','mat','intakeAirTemperature','iatValue'],['batteryVoltage','VBatt','battery','batt'],['fuelLoad','ignitionLoad','ignLoad','engineLoad','load','veLoad','fuelingLoad']];
+function currentShared(){
+ if(sharedEngine.playing&&sharedEngine.mode!=='manual'&&selectedStation!=='3ds'){
+  configureDrivingBuild(sharedEngine.build);
+  const v=drivingSample(sharedEngine.mode,Math.max(0,sharedEngine.elapsed+(performance.now()-sharedEngine.anchor)/1000));v[3]*=sharedEngine.stoich/14.7;v[4]=v[3]/sharedEngine.stoich;sharedEngine.values=v;
+ }
+ return sharedEngine;
+}
+function sharedPacket(){const s=currentShared();return {values:s.values.slice(),enabled:s.enabled,bindings:s.bindings,aliases,build:s.build,stoich:s.stoich,mode:s.mode,playing:s.playing,elapsed:s.elapsed+(s.playing&&selectedStation!=='3ds'?(performance.now()-s.anchor)/1000:0)};}
+function sendSharedStim(){if(browserReady&&lastBrowserRevision===projectRevision)frame.contentWindow.postMessage({type:'brickos-preview-stim',...sharedPacket()},'*');}
+function syncNativeStim(){if(nativeRunning&&nativeRevision===projectRevision&&dsFrame.getAttribute('src'))dsFrame.contentWindow.postMessage({type:'brick-native-stim-control',state:sharedPacket()},location.origin);}
+function renderSharedStim(){
+ $('shared-sim').hidden=selectedStation==='3ds';
+ const s=currentShared(),root=$('shared-sim-values');root.replaceChildren();
+ $('shared-sim-status').textContent=(selectedStation==='dsi'?'Shared engine signals — DSi guest transport not connected. ': 'Shared engine signals — live simulated ECU channels. ')+(s.enabled?(s.playing?s.mode+' drive':'Manual / paused'):'Disabled');
+ $('shared-mode').value=s.mode;$('shared-play').textContent=s.playing?'Pause drive':'Play drive';$('shared-enable').checked=s.enabled;
+ for(const [i,label] of ['RPM','MAP','TPS','AFR','Lambda','CLT','IAT','Battery','Load'].entries()){const n=Number(s.values[i]);if(Number.isFinite(n))root.append(node('span',label+' '+n.toFixed(i===4?3:i===0?0:1)));}
+}
+function snapshotDrive(){currentShared();if(sharedEngine.playing)sharedEngine.elapsed+=(performance.now()-sharedEngine.anchor)/1000;sharedEngine.anchor=performance.now();}
+$('shared-mode').addEventListener('change',()=>{snapshotDrive();sharedEngine.mode=$('shared-mode').value;sharedEngine.elapsed=0;sharedEngine.anchor=performance.now();if(sharedEngine.mode==='manual')sharedEngine.playing=false;else {configureDrivingBuild(sharedEngine.build);const v=drivingSample(sharedEngine.mode,0);v[3]*=sharedEngine.stoich/14.7;sharedEngine.values=v;}renderSharedStim();sendSharedStim();});
+$('shared-play').addEventListener('click',()=>{snapshotDrive();if(sharedEngine.mode==='manual')sharedEngine.mode='street';sharedEngine.playing=!sharedEngine.playing;sharedEngine.enabled=true;renderSharedStim();sendSharedStim();});
+$('shared-enable').addEventListener('change',()=>{snapshotDrive();sharedEngine.enabled=$('shared-enable').checked;if(!sharedEngine.enabled)sharedEngine.playing=false;renderSharedStim();sendSharedStim();});
+for(const button of document.querySelectorAll('[data-shared-preset]'))button.addEventListener('click',()=>{sharedEngine.playing=false;sharedEngine.mode='manual';sharedEngine.elapsed=0;sharedEngine.anchor=performance.now();sharedEngine.enabled=true;const v=buildPreset(sharedEngine.build,button.dataset.sharedPreset);v[3]*=sharedEngine.stoich/14.7;sharedEngine.values=v;renderSharedStim();sendSharedStim();});
+setInterval(()=>{if(selectedStation!=='3ds'){renderSharedStim();sendSharedStim();}},100);
 function selectView(station){
+ const previous=selectedStation;if(previous!==station&&previous!=='3ds')snapshotDrive();if(previous!==station)sharedEngine.anchor=performance.now();
  selectedStation=station;
  $('ds').hidden=station!=='3ds';$('dsi').hidden=station!=='dsi';$('browser').hidden=station!=='browser';
  for(const [id,active] of [['ds-tab',station==='3ds'],['dsi-tab',station==='dsi'],['browser-tab',station==='browser']]){
@@ -46,7 +71,7 @@ function selectView(station){
  else if(station==='browser'){if(!browserStarted)startBrowser();else{if(lastBrowserRevision!==projectRevision)sendFrame();sendSharedStim();}renderSharedStim();}
  else if(!dsFrame.getAttribute('src')){try{loadNative(currentProject());}catch(e){loadNative();nativeLabel.textContent=e.message;}}
  else if(nativeRunning&&nativeRevision!==projectRevision)nativeButton.textContent='Apply selected project / restart';
- requestAnimationFrame(fitStationFrames);
+ if(station==='3ds'&&previous!=='3ds')syncNativeStim();renderSharedStim();requestAnimationFrame(fitStationFrames);
 }
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin)return;
@@ -54,8 +79,8 @@ window.addEventListener('message',e=>{
   if(e.data?.type==='brick-dsi-status'){dsiLabel.textContent=String(e.data.message).slice(0,180);$('dsi-local-label').hidden=!/not been published|wrong size|checksum mismatch|failed to fetch/i.test(dsiLabel.textContent);}
   if(e.data?.type==='brick-dsi-ready'){dsiReady=true;postDsiRom();}
  }
- if(e.source===dsFrame.contentWindow&&e.data?.type==='brick-native-stim-state'&&nativeRevision===projectRevision){
-  const p=e.data;if(Array.isArray(p.values)&&p.values.length===9&&p.values.every(Number.isFinite)){sharedStim={revision:projectRevision,values:p.values,enabled:p.enabled===true,readback:Array.isArray(p.readback)?p.readback:[]};if(selectedStation==='browser'){renderSharedStim();sendSharedStim();}}
+ if(e.source===dsFrame.contentWindow&&e.data?.type==='brick-native-stim-state'&&nativeRevision===projectRevision&&selectedStation==='3ds'){
+  const p=e.data;if(Array.isArray(p.values)&&p.values.length===9&&p.values.every(Number.isFinite)){sharedEngine.values=p.values;sharedEngine.enabled=p.enabled===true;sharedEngine.bindings=Array.isArray(p.bindings)?p.bindings:[];if(p.build&&typeof p.build==='object')sharedEngine.build=configureDrivingBuild(p.build);if(Number.isFinite(p.stoich)&&p.stoich>=5&&p.stoich<=20)sharedEngine.stoich=p.stoich;sharedEngine.mode=['street','highway','track'].includes(p.mode)?p.mode:'manual';sharedEngine.playing=p.playing===true;sharedEngine.elapsed=Number.isFinite(p.elapsed)?Math.max(0,p.elapsed):0;sharedEngine.anchor=performance.now();}
  }
 });
 $('sim-return').addEventListener('click',()=>selectView('3ds'));

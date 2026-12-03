@@ -144,7 +144,7 @@ function populateBindings(d){
 function stimBindings(){return bindingSelects.map((s,i)=>({signal:i+1,name:s.value})).filter(x=>x.name);}
 let stimInFlight=false,stimPending=null,sharedReadback=[];let lastSharedPublish=0;
 function flushStim(){if(!worker||!memory||stimInFlight||!stimPending)return;stimInFlight=true;worker.postMessage(stimPending);stimPending=null;stimSent=performance.now();}
-function sendStim(){if(worker&&manifest?.stimProtocol===2){stimPending={type:'stim',values:stimPacket(),bindings:stimBindings(),seq:++stimSequence};flushStim();}publishSharedStim();}function publishSharedStim(){if(!embedded||!embeddedProject||performance.now()-lastSharedPublish<100)return;lastSharedPublish=performance.now();const packet=stimPacket();tellParent('brick-native-stim-state',{enabled:packet[0]===1,values:packet.slice(1),readback:sharedReadback});}
+function sendStim(){if(worker&&manifest?.stimProtocol===2){stimPending={type:'stim',values:stimPacket(),bindings:stimBindings(),seq:++stimSequence};flushStim();}publishSharedStim();}function publishSharedStim(){if(!embedded||!embeddedProject||performance.now()-lastSharedPublish<100)return;lastSharedPublish=performance.now();const packet=stimPacket();tellParent('brick-native-stim-state',{enabled:packet[0]===1,values:packet.slice(1),readback:sharedReadback,bindings:stimBindings(),build:engineBuild,stoich:stoichAFR,mode:$('stim-profile').value,playing:driving,elapsed:driveElapsed});}
 let mapSerial=0;
 function populateMaps(d){const sel=$('map-select');sel.replaceChildren();for(const r of d.sections.get('tableeditor')||[]){if(r.key.toLowerCase()!=='table')continue;const a=r.value.split(',').map(x=>x.trim().replace(/^"|"$/g,''));if(/^[A-Za-z_][A-Za-z0-9_.$]{0,78}$/.test(a[0]))sel.add(new Option(a[2]||a[0],a[0]));}const ve=[...sel.options].find(o=>/^ve table$|^demo ve table$/i.test(o.text));if(ve)sel.value=ve.value;$('table-jump').hidden=!sel.options.length||!manifest.traceProtocol;}
 $('map-open').onclick=()=>{if(worker&&memory&&manifest.traceProtocol&&$('map-select').value){worker.postMessage({type:'open-table',id:$('map-select').value,seq:++mapSerial});lower.focus();}};
@@ -244,7 +244,18 @@ for(const id of ['idle','cruise','pull','stop'])$('stim-'+id).onclick=()=>{stopD
 $('restart').onclick=()=>{if(embedded)tellParent('brick-native-restart');else location.reload();};start.onclick=boot;
 if(embedded){const software=document.querySelector('a[href="?sw=1"]');software?.addEventListener('click',e=>{e.preventDefault();tellParent('brick-native-restart',{software:true});});}
 window.addEventListener('message',e=>{
- if(!embedded||e.origin!==location.origin||e.source!==window.parent||e.data?.type!=='brick-native-start'||!manifestReady||worker||start.disabled)return;
+ if(!embedded||e.origin!==location.origin||e.source!==window.parent)return;
+ if(e.data?.type==='brick-native-stim-control'){
+  const s=e.data.state;if(!s||!Array.isArray(s.values)||s.values.length!==9||!s.values.every(Number.isFinite))return;
+  stopDrive(false);if(Number.isFinite(s.stoich)&&s.stoich>=5&&s.stoich<=20)applyStoich(s.stoich);
+  if(s.build){engineBuild=configureDrivingBuild(s.build);showActiveBuild();fillBuildDraft(engineBuild,engineBuild.aspiration==='na'?preferredBoost:engineBuild.boostPsi,stoichAFR);}
+  $('stim-enable').checked=s.enabled===true;const mode=['street','highway','track'].includes(s.mode)?s.mode:'manual';$('stim-profile').value=mode;
+  const raw=s.values.slice();raw[3]*=14.7/stoichAFR;setStim(raw);
+  driveElapsed=Number.isFinite(s.elapsed)?Math.max(0,s.elapsed):0;
+  if(s.playing&&mode!=='manual'&&s.enabled){driveStarted=performance.now()-driveElapsed*1000;lastDriveTick=0;driving=true;$('stim-play').textContent='Pause drive';$('stim-play').setAttribute('aria-pressed','true');}
+  sendStim();return;
+ }
+ if(e.data?.type!=='brick-native-start'||!manifestReady||worker||start.disabled)return;
  const p=e.data.project;
  if(typeof p?.raw!=='string'||!p.raw){tellParent('brick-native-error',{message:'No valid INI was provided.'});return;}
  embeddedProject=p;boot();
