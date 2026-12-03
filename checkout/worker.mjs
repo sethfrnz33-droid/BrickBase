@@ -603,6 +603,16 @@ export async function productionRequest(request,env,stripeFetch,accessFetch,carr
   h.set("referrer-policy","no-referrer");h.set("x-content-type-options","nosniff");
   return new Response(asset.body,{status:asset.status,headers:h});
  }
+ if(path.startsWith("/downloads/handhelds/")&&["https://brickecu.com","https://www.brickecu.com"].includes(url.origin)){
+  if(!["GET","HEAD"].includes(request.method))return json({error:"Not found"},404);
+  const filename=path.slice("/downloads/handhelds/".length);
+  if(!["Brick-Tuner-Suite-DSi.nds","BrickECU-3DS-Probe.3dsx","manifest.json"].includes(filename))return json({error:"Not found"},404);
+  const asset=await env.ASSETS.fetch(request);if(!asset.ok)return asset;
+  const h=new Headers(asset.headers);h.set("cross-origin-resource-policy","same-origin");h.set("x-content-type-options","nosniff");
+  if(filename==="manifest.json")h.set("content-type","application/json; charset=utf-8");
+  else {h.set("content-type","application/octet-stream");h.set("content-disposition",'attachment; filename="'+filename+'"');}
+  return new Response(asset.body,{status:asset.status,headers:h});
+ }
  if(path.startsWith("/playground/dsi/")){
   if(!["https://brickecu.com","https://www.brickecu.com"].includes(url.origin)||!["GET","HEAD"].includes(request.method))return json({error:"Not found"},404);
   const asset=await env.ASSETS.fetch(request);if(!asset.ok)return asset;

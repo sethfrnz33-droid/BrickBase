@@ -6,6 +6,7 @@ on:
       - '.github/workflows/publish-dsi-runtime.yml'
       - 'scripts/brick-dsi-shell.mjs'
       - 'scripts/dsi-runtime-smoke.mjs'
+      - 'downloads/handhelds/Brick-Tuner-Suite-DSi.nds'
   workflow_dispatch:
 permissions:
   contents: write
@@ -44,18 +45,18 @@ jobs:
           node scripts/prepare-dsi-runtime.mjs
           node scripts/brick-dsi-shell.mjs
           printf '%s\n' 'Upstream GPL source: https://github.com/josepilas/pilas-melonds' 'Pinned runtime: https://github.com/josepilas/pilas-melonds/tree/4aee467df214df7f2f346bcba2219dd7bfafc4b2' 'Brick offline modifications: scripts/prepare-dsi-runtime.mjs' > "$p/SOURCE.txt"
-      - name: Smoke test runtime initialization
+      - name: Smoke test exact NDS boot and fullscreen
         run: |
           npm install --no-save --no-package-lock playwright
           npx playwright install --with-deps chromium
           node scripts/dsi-runtime-smoke.mjs
       - name: Publish only initialized runtime
         run: |
-          printf '%s\n' '{"commit":"4aee467df214df7f2f346bcba2219dd7bfafc4b2","offlineOnly":true,"nativeBrickBootVerified":false}' > playground/dsi/runtime/manifest.json
+          printf '%s\n' '{"commit":"4aee467df214df7f2f346bcba2219dd7bfafc4b2","offlineOnly":true,"nativeBrickBootVerified":true}' > playground/dsi/runtime/manifest.json
           git config user.name "BrickOS preview builder"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -f playground/dsi/runtime
           git diff --cached --quiet && exit 0
-          git commit -m "Publish initialized offline melonDS runtime"
+          git commit -m "Publish boot-verified offline melonDS runtime"
           git pull --rebase origin main
           git push origin HEAD:main
