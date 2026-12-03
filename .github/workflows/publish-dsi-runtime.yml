@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/publish-dsi-runtime.yml'
+      - 'scripts/brick-dsi-shell.mjs'
+      - 'scripts/dsi-runtime-smoke.mjs'
   workflow_dispatch:
 permissions:
   contents: write

@@ -107,3 +107,6 @@ body.kiosk-lab .lab .station-launch #ds-frame{height:max(1000px,calc(100dvh - 20
 
 /* Native DSi shares the same station viewport, not a separate page. */
 body.kiosk-lab .lab .station-launch #dsi-frame{height:max(760px,calc(100dvh - 210px));min-height:0;border:0;background:#080f11}body.kiosk-lab .lab .station-launch #dsi-frame[hidden]{display:none}@media(max-width:760px){body.kiosk-lab .lab .station-launch #dsi-frame{height:clamp(580px,133vw,960px)}}
+
+/* Fit the available visible viewport instead of imposing a tall minimum. */
+body.kiosk-lab .lab .station-launch #ds-frame,body.kiosk-lab .lab .station-launch #dsi-frame,body.kiosk-lab .lab .station-launch #native{height:var(--station-fit,max(290px,calc(100dvh - 240px)));min-height:0;max-height:calc(100dvh - 10px)}body.kiosk-lab .lab .station-launch [hidden]{display:none!important}.shared-sim{padding:8px 10px;margin:0 0 8px;background:#13251c;border:1px solid #496450;font-size:.78rem}.shared-sim p{margin:3px 0}.shared-sim button{margin:3px 0}.shared-sim #shared-sim-values{display:flex;gap:8px;flex-wrap:wrap;color:#b2e975;font-variant-numeric:tabular-nums}

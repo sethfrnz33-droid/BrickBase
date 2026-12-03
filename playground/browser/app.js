@@ -1684,7 +1684,15 @@ function websitePreviewStart(){
  S.connected=false;S.ecuSignature='';S.route='overview';render();
  document.addEventListener('click',e=>{const link=e.target.closest?.('a[href]');if(link){e.preventDefault();}},true);
  window.addEventListener('message',async e=>{
-  if(e.source!==parent||!['https://brickecu.com','https://www.brickecu.com'].includes(e.origin)||e.data?.type!=='brickos-preview')return;
+  if(e.source!==parent||!['https://brickecu.com','https://www.brickecu.com'].includes(e.origin))return;
+  if(e.data?.type==='brickos-preview-stim'){
+   if(!Array.isArray(e.data.values)||e.data.values.length!==9||!e.data.values.every(Number.isFinite)||!S.definition)return;
+   // Only apply names confirmed by the loaded INI. No physical transport is involved.
+   const known=new Map(visibleChannels().map(f=>[f.name.toLowerCase(),f.name]));
+   for(const x of (Array.isArray(e.data.readback)?e.data.readback:[])){if(typeof x?.name==='string'&&Number.isFinite(x.value)){const k=known.get(x.name.toLowerCase());if(k)websiteValues[k]=x.value;}}
+   renderLiveValues();return;
+  }
+  if(e.data?.type!=='brickos-preview')return;
   const {raw,file,flags,values,fixture}=e.data;
   if(typeof raw!=='string'||raw.length>2097152)return;
   try{

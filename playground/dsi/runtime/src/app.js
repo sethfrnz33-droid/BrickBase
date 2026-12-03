@@ -2518,20 +2518,27 @@ async function bootFirmwareMenu() {
   }
 }
 
+async function brickLoadVerified(bytes){
+ if(bytes.length!==10814464)throw Error('Brick DSi NDS has not been published or has the wrong size');
+ const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+ if(digest!=='473937739a944c16f4d6f5b228521e6d6bf354b1b61cad2f9a4d12ba7afc6aca')throw Error('Brick DSi NDS checksum mismatch');
+ consoleModeSelect.value='nds';bootModeSelect.value='direct';
+ await loadRomBytes(bytes,'Brick-Tuner-Suite-DSi.nds');
+}
+let brickLocalFile=null,brickAutoDone=false;
+window.addEventListener('message',async e=>{
+ if(e.origin!==location.origin||e.source!==parent||e.data?.type!=='brick-dsi-local-rom'||!(e.data.file instanceof File))return;
+ brickLocalFile=e.data.file;if(!brickAutoDone)return;
+ try{setStatus('Loading local Brick DSi NDS…');await brickLoadVerified(new Uint8Array(await brickLocalFile.arrayBuffer()));}catch(err){setStatus(err.message);}
+});
 async function autoloadRomFromQuery() {
  try {
-  const file='/downloads/handhelds/Brick-Tuner-Suite-DSi.nds';
-  const expected='473937739a944c16f4d6f5b228521e6d6bf354b1b61cad2f9a4d12ba7afc6aca';
   setStatus('Loading Brick Tuner Suite NDS…');
-  const response=await fetch(file,{cache:'no-cache'});
+  const response=await fetch('/downloads/handhelds/Brick-Tuner-Suite-DSi.nds',{cache:'no-cache'});
   if(!response.ok)throw Error('Brick DSi NDS has not been published');
-  const bytes=new Uint8Array(await response.arrayBuffer());
-  if(bytes.length!==10814464)throw Error('Brick DSi NDS has not been published or has the wrong size');
-  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-  if(digest!==expected)throw Error('Brick DSi NDS checksum mismatch');
-  consoleModeSelect.value='nds';bootModeSelect.value='direct';
-  await loadRomBytes(bytes,'Brick-Tuner-Suite-DSi.nds');
- }catch(error){console.error(error);setStatus(error.message);}
+  await brickLoadVerified(new Uint8Array(await response.arrayBuffer()));
+ }catch(error){console.warn(error);setStatus(error.message);}
+ finally{brickAutoDone=true;parent.postMessage({type:'brick-dsi-ready'},location.origin);if(brickLocalFile){try{await brickLoadVerified(new Uint8Array(await brickLocalFile.arrayBuffer()));}catch(err){setStatus(err.message);}}}
 }
 
 function setRtcFromHost() {
@@ -3198,7 +3205,7 @@ brickBottom.addEventListener('pointermove',e=>{if(e.pointerId===brickTouch)brick
 for(const event of ['pointerup','pointercancel','lostpointercapture'])brickBottom.addEventListener(event,e=>{if(e.pointerId!==brickTouch)return;brickTouch=null;brickTouchAt(e,false);});
 window.addEventListener('blur',()=>{brickPressed.clear();brickPointers.clear();brickTouch=null;brickApply();if(Module&&instance)Module._pilas_set_touch(instance,0,0,0);document.querySelectorAll('[data-brick-bits].active').forEach(b=>b.classList.remove('active'));});
 document.getElementById('brick-power').addEventListener('click',()=>{location.reload();});
-document.getElementById('brick-fullscreen').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();else document.querySelector('.brick-dsi').requestFullscreen?.();});
+const brickFull=document.getElementById('brick-fullscreen');brickFull.addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.querySelector('.brick-dsi').requestFullscreen();}catch(e){setStatus('Fullscreen unavailable: '+e.message);}});document.addEventListener('fullscreenchange',()=>{brickFull.textContent=document.fullscreenElement?'EXIT FULLSCREEN':'FULLSCREEN';});
 document.getElementById('brick-audio').addEventListener('click',()=>audioBtn.click());
 new MutationObserver(()=>{const message=statusText.textContent;brickState.textContent=message;parent.postMessage({type:'brick-dsi-status',message},location.origin);}).observe(statusText,{subtree:true,childList:true,characterData:true});
 

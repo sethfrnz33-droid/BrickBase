@@ -142,20 +142,20 @@ function populateBindings(d){
  $('stim-axis-list').textContent=exact.size?'INI table trace channels: '+[...exact].join(', '):'No explicit table-axis channels found in this INI.';
 }
 function stimBindings(){return bindingSelects.map((s,i)=>({signal:i+1,name:s.value})).filter(x=>x.name);}
-let stimInFlight=false,stimPending=null;
+let stimInFlight=false,stimPending=null,sharedReadback=[];let lastSharedPublish=0;
 function flushStim(){if(!worker||!memory||stimInFlight||!stimPending)return;stimInFlight=true;worker.postMessage(stimPending);stimPending=null;stimSent=performance.now();}
-function sendStim(){if(worker&&manifest?.stimProtocol===2){stimPending={type:'stim',values:stimPacket(),bindings:stimBindings(),seq:++stimSequence};flushStim();}}
+function sendStim(){if(worker&&manifest?.stimProtocol===2){stimPending={type:'stim',values:stimPacket(),bindings:stimBindings(),seq:++stimSequence};flushStim();}publishSharedStim();}function publishSharedStim(){if(!embedded||!embeddedProject||performance.now()-lastSharedPublish<100)return;lastSharedPublish=performance.now();const packet=stimPacket();tellParent('brick-native-stim-state',{enabled:packet[0]===1,values:packet.slice(1),readback:sharedReadback});}
 let mapSerial=0;
 function populateMaps(d){const sel=$('map-select');sel.replaceChildren();for(const r of d.sections.get('tableeditor')||[]){if(r.key.toLowerCase()!=='table')continue;const a=r.value.split(',').map(x=>x.trim().replace(/^"|"$/g,''));if(/^[A-Za-z_][A-Za-z0-9_.$]{0,78}$/.test(a[0]))sel.add(new Option(a[2]||a[0],a[0]));}const ve=[...sel.options].find(o=>/^ve table$|^demo ve table$/i.test(o.text));if(ve)sel.value=ve.value;$('table-jump').hidden=!sel.options.length||!manifest.traceProtocol;}
 $('map-open').onclick=()=>{if(worker&&memory&&manifest.traceProtocol&&$('map-select').value){worker.postMessage({type:'open-table',id:$('map-select').value,seq:++mapSerial});lower.focus();}};
-$('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch(e){report('Fullscreen unavailable: '+e.message);}};document.addEventListener('fullscreenchange',()=>{$('fullscreen').textContent=document.fullscreenElement?'Exit fullscreen':'Fullscreen';});
+const fullConsole=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.querySelector('.console').requestFullscreen();}catch(e){report('Fullscreen unavailable: '+e.message);}};$('fullscreen').onclick=fullConsole;$('console-fullscreen').onclick=fullConsole;document.addEventListener('fullscreenchange',()=>{$('fullscreen').textContent=document.fullscreenElement?'Exit fullscreen':'Fullscreen';$('console-fullscreen').textContent=document.fullscreenElement?'Exit fullscreen':'Fullscreen console';});
 function showTrace(text){const el=$('native-trace');const [head,x,y]=text.trim().split('\n');const a=head.split(' ');if(a[0]!=='TRACE')return;if(a[1]==='idle'){el.hidden=true;el.dataset.valid='0';return;}if(a.length!==9)return;el.hidden=false;el.dataset.valid=a[1];el.dataset.x=a[5];el.dataset.y=a[6];el.dataset.px=a[7];el.dataset.py=a[8];el.textContent=a[1]==='1'?'Live native cursor: '+x+' '+Number(a[5]).toFixed(1)+' / '+(y||'')+' '+Number(a[6]).toFixed(1):'Native trace waiting: '+(a[2]==='1'&&a[3]==='1'?'unresolved axis channel':'axis data')+' ('+x+' / '+(y||'')+')';}
 
 function showStimAck(text){
  const lines=text.trim().split('\n'),head=lines.shift().split(' ');if(head[0]!=='BST2'||head.length!==4)return;
  const seq=Number(head[1]);if(!Number.isSafeInteger(seq)||seq<stimLastAck)return;stimLastAck=seq;stimAckAt=performance.now();
  const readback=lines.map(line=>{const [i,name,value]=line.split(' ');return {signal:Number(i),name,value:Number(value)};}).filter(x=>x.signal>=1&&x.signal<=9&&Number.isFinite(x.value));
- $('stim-status').textContent=head[2]==='1'?'Native ECU received '+readback.length+' signal groups · frame '+head[3]:'Manual stimulation disabled · frame '+head[3];
+ sharedReadback=readback;publishSharedStim();$('stim-status').textContent=head[2]==='1'?'Native ECU received '+readback.length+' signal groups · frame '+head[3]:'Manual stimulation disabled · frame '+head[3];
  $('stim-status').dataset.ack=String(seq);$('stim-status').dataset.frame=head[3];const snapshot=JSON.stringify(readback);if(snapshot===lastReadback)return;lastReadback=snapshot;const root=$('stim-readback'),nodes=[...root.children];for(let i=0;i<readback.length;i++){const x=readback[i],p=nodes[i]||root.appendChild(document.createElement('div'));p.dataset.channel=x.name;p.dataset.value=String(x.value);const label=x.name+': '+x.value.toFixed(2);if(p.textContent!==label)p.textContent=label;}while(root.children.length>readback.length)root.lastElementChild.remove();
 }
 setInterval(()=>{if(worker&&memory&&manifest?.stimProtocol===2&&stimSent&&performance.now()-(stimAckAt||stimSent)>3500)$('stim-status').textContent='Native telemetry acknowledgement stalled; input is not confirmed.';},1000);
@@ -170,7 +170,7 @@ function driveTick(now){
  }
  requestAnimationFrame(driveTick);
 }
-requestAnimationFrame(driveTick);
+requestAnimationFrame(driveTick);setInterval(publishSharedStim,250);
 $('stim-profile').onchange=()=>{stopDrive();driveElapsed=0;if($('stim-profile').value!=='manual')setStim(drivingSample($('stim-profile').value,0));};
 $('stim-play').onclick=()=>{if(driving){stopDrive();return;}if($('stim-profile').value==='manual')$('stim-profile').value='street';$('stim-enable').checked=true;driveStarted=performance.now()-driveElapsed*1000;lastDriveTick=0;driving=true;$('stim-play').textContent='Pause drive';$('stim-play').setAttribute('aria-pressed','true');setStim(drivingSample($('stim-profile').value,driveElapsed));};
 $('stim-enable').onchange=()=>{if(!$('stim-enable').checked)stopDrive();sendStim();};
