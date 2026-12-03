@@ -36,3 +36,6 @@ html,body{margin:0!important;background:#080f11!important;color:#cbdacf;font-fam
 
 /* Keep physical shoulder controls obvious at all viewport sizes. */
 .brick-dsi .brick-hinge{min-height:22px}.brick-device .brick-shoulder{font-size:clamp(10px,2.3cqw,16px);min-height:22px;color:#fff;border-color:#89939d;box-shadow:inset 0 1px 1px #939ca6,0 1px 2px #0009}.brick-device .brick-shoulder.active{background:#a1d761;color:#101810}.brick-dsi:fullscreen .brick-hinge{min-height:22px}
+
+/* The toolbar uses viewport width; it must not wrap to the narrower device width. */
+.brick-dsi:fullscreen>.brick-dsi-topline,.brick-dsi:fullscreen>.brick-dsi-footer{width:min(calc(100vw - 20px),1000px);max-width:none;flex-shrink:0}.brick-dsi:fullscreen>.brick-device{width:min(calc(100vw - 24px),max(100px,calc((100dvh - 128px)/1.20)),1000px)}@media(max-height:450px){.brick-dsi:fullscreen>.brick-dsi-topline{display:none}.brick-dsi:fullscreen>.brick-dsi-footer{margin:5px 0 0}.brick-dsi:fullscreen>.brick-device{width:min(calc(100vw - 24px),max(100px,calc((100dvh - 100px)/1.20)),1000px)}}
