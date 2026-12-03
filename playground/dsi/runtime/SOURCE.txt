@@ -1,0 +1,3 @@
+Upstream GPL source: https://github.com/josepilas/pilas-melonds
+Pinned runtime: https://github.com/josepilas/pilas-melonds/tree/4aee467df214df7f2f346bcba2219dd7bfafc4b2
+Brick offline modifications: scripts/prepare-dsi-runtime.mjs
