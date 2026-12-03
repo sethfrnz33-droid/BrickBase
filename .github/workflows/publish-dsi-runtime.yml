@@ -1,0 +1,58 @@
+name: Publish pinned DSi native test runtime
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-dsi-runtime.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: publish-dsi-runtime
+  cancel-in-progress: false
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch pinned GPL runtime and verify source bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          p=playground/dsi/runtime
+          mkdir -p "$p/src"
+          base=https://raw.githubusercontent.com/josepilas/pilas-melonds/4aee467df214df7f2f346bcba2219dd7bfafc4b2
+          while read -r hash file; do
+            curl -fsSL --retry 3 "$base/$file" -o "$p/$file"
+            test "$(git hash-object "$p/$file")" = "$hash"
+          done <<'HASHES'
+          f5f8aeba0c5be42c49429ead97233d1b1d413706 index.html
+          3d73aee29999ccd34b9495745d08be6c4b613712 LICENSE
+          92323b0276a2c3a9332320edaad24f9831f67da6 README.md
+          10244893ce5904b45623dcbec2328921e7799b7b pilas-melonds-core.js
+          cbee6db2a5a1b479ddb1c971ca045b294b1917e7 pilas-melonds-core.wasm
+          f32bbc92ba92b13451ef8eb04e66ce1d35fa96a7 src/app.js
+          97caaa9a1ae7d99235de500e83c2e451c56bd465 src/audio-worklet.js
+          0282a61bf34907509f0fa2ddb569ae6cee4c5829 src/styles.css
+          HASHES
+          node scripts/prepare-dsi-runtime.mjs
+          printf '%s\n' 'Upstream GPL source: https://github.com/josepilas/pilas-melonds' 'Pinned runtime: https://github.com/josepilas/pilas-melonds/tree/4aee467df214df7f2f346bcba2219dd7bfafc4b2' 'Brick offline modifications: scripts/prepare-dsi-runtime.mjs' > "$p/SOURCE.txt"
+      - name: Smoke test runtime initialization
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+          node scripts/dsi-runtime-smoke.mjs
+      - name: Publish only initialized runtime
+        run: |
+          printf '%s\n' '{"commit":"4aee467df214df7f2f346bcba2219dd7bfafc4b2","offlineOnly":true,"nativeBrickBootVerified":false}' > playground/dsi/runtime/manifest.json
+          git config user.name "BrickOS preview builder"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f playground/dsi/runtime
+          git diff --cached --quiet && exit 0
+          git commit -m "Publish initialized offline melonDS runtime"
+          git pull --rebase origin main
+          git push origin HEAD:main

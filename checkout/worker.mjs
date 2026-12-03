@@ -603,6 +603,14 @@ export async function productionRequest(request,env,stripeFetch,accessFetch,carr
   h.set("referrer-policy","no-referrer");h.set("x-content-type-options","nosniff");
   return new Response(asset.body,{status:asset.status,headers:h});
  }
+ if(path.startsWith("/playground/dsi/")){
+  if(!["https://brickecu.com","https://www.brickecu.com"].includes(url.origin)||!["GET","HEAD"].includes(request.method))return json({error:"Not found"},404);
+  const asset=await env.ASSETS.fetch(request);if(!asset.ok)return asset;
+  const h=new Headers(asset.headers);h.set("cross-origin-opener-policy","same-origin");h.set("cross-origin-embedder-policy","require-corp");h.set("cross-origin-resource-policy","same-origin");h.set("referrer-policy","no-referrer");h.set("x-content-type-options","nosniff");h.set("permissions-policy","camera=(), microphone=(), geolocation=(), usb=(), serial=(), bluetooth=()");
+  h.set("content-security-policy","default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'");
+  if(path.endsWith(".wasm"))h.set("content-type","application/wasm");
+  return new Response(asset.body,{status:asset.status,headers:h});
+ }
  if(path.startsWith("/playground/native/")){
   if(!["https://brickecu.com","https://www.brickecu.com"].includes(url.origin)||!["GET","HEAD"].includes(request.method))return json({error:"Not found"},404);
   const relative=path.slice("/playground/native/".length);

@@ -19,3 +19,7 @@ The native preview offers 2× internal rendering on WebGL and an optional 1× mo
 ## Development snapshot distinction
 
 The December 3, 2026 R87 3DS and v58 DSi source snapshots are not the published native guest. The existing guest manifest identifies source commit 222e02e4dc43d98672fa02a35d72e4a41d71316b. The DSi browser emulator and public physical-console packages are not yet published. The customer-facing [complete manual](/docs/brick-tuner-suite.html) describes the current controls, simulator, features and limitations. Do not change the manifest to identify a newer release without rebuilding and testing the actual offline guest.
+
+## DSi native test station
+
+The DSi station uses a separate pinned melonDS browser runtime. It is an offline native-executable boot test, not the 3DS guest's ECU simulator. The uploaded physical-console NDS may need DLDI/SD assets and DSi firmware, and may not boot in DS mode; do not advertise a working DSi simulation before the native offline guest and ECU adapter have been tested. Physical-console 3DSX releases must not overwrite the offline-only 3DS guest.
