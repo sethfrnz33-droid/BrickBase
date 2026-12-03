@@ -77,13 +77,14 @@ try{
  await rootPage.keyboard.down('KeyE');await page.waitForFunction(()=>document.querySelector('#shoulder-combo').dataset.held==='true');await rootPage.keyboard.up('KeyE');await page.waitForFunction(()=>document.querySelector('#shoulder-combo').dataset.held==='false');
  await rootPage.keyboard.press('ArrowDown');await rootPage.keyboard.press('x');
  await page.waitForFunction(n=>Number(document.querySelector('#s-frames')?.textContent)>n+10,before,{timeout:60000});
+ const sharedBefore=await rootPage.locator('#stim-rpm').inputValue();await rootPage.locator('#browser-tab').click();await rootPage.locator('#stim-rpm').fill('1234');await rootPage.locator('#ds-tab').click();assert.equal(await rootPage.locator('#stim-rpm').inputValue(),'1234');assert.equal(await rootPage.locator('#shared-sim').count(),1);assert.equal(await rootPage.locator('#shared-sim').isVisible(),true);
  const manifest=JSON.parse(await readFile(resolve(root,'playground/native/manifest.json'),'utf8'));
  assert.equal(manifest.stimProtocol,2,"Native simulator protocol must be verified before publishing");
  assert.equal(manifest.traceProtocol,1,"Native map tracer is required; do not publish a guest without it");
  {
-  await page.locator('#stim-idle').click();
+  await rootPage.locator('#stim-idle').click();
   if(manifest.traceProtocol){
-   await page.locator('#map-open').click();
+   await rootPage.locator('#map-open').click();
    await page.waitForFunction(()=>document.querySelector('#native-trace')?.dataset.valid==='1'&&Math.abs(Number(document.querySelector('#native-trace')?.dataset.x)-850)<1,{},{timeout:90000});
    // The trace mailbox is not enough: verify the actual upper LCD contains the native cream crosshair.
    // This fixture is a 4x4 grid: map_geometry uses x=47, y=11, cw=87.5, ch=46.
@@ -96,36 +97,36 @@ try{
     return false;};
    await page.waitForFunction(visibleCursor,{},{timeout:30000});
    const old=await page.locator('#native-trace').getAttribute('data-py');
-   await page.locator('#stim-cruise').click();
+   await rootPage.locator('#stim-cruise').click();
    await page.waitForFunction(old=>{const e=document.querySelector('#native-trace');return e.dataset.valid==='1'&&Math.abs(Number(e.dataset.x)-2800)<1&&Math.abs(Number(e.dataset.y)-65)<.1&&e.dataset.py!==old;},old,{timeout:90000});
    await page.waitForFunction(visibleCursor,{},{timeout:30000});
    console.log('Native fuel-table trace moved through conditional INI axes. FPS:',await page.locator('#fps').textContent());
-   await page.locator('#stim-idle').click();
+   await rootPage.locator('#stim-idle').click();
   }
   await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===850,{},{timeout:90000});
-  await page.locator('#stim-cruise').click();
+  await rootPage.locator('#stim-cruise').click();
   await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===2800&&Number(document.querySelector('#stim-readback [data-channel="map"]')?.dataset.value)===65,{},{timeout:90000});
-  await page.locator('#stim-rpm').fill('4200');
+  await rootPage.locator('#stim-rpm').fill('4200');
   await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===4200,{},{timeout:30000});
-  await page.locator('#stim-stop').click();
+  await rootPage.locator('#stim-stop').click();
   await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)===0,{},{timeout:30000});
-  assert.equal(await page.locator('#stim-box-afr').isVisible(),true);
-  assert.equal(await page.locator('#stim-box-lambda').isVisible(),true);
-  await page.locator('#stim-afr').fill('12');
+  assert.equal(await rootPage.locator('#stim-box-afr').isVisible(),true);
+  assert.equal(await rootPage.locator('#stim-box-lambda').isVisible(),true);
+  await rootPage.locator('#stim-afr').fill('12');
   await page.waitForFunction(()=>Math.abs(Number(document.querySelector('#stim-readback [data-channel="afr"]')?.dataset.value)-12)<.01&&Math.abs(Number(document.querySelector('#stim-readback [data-channel="lambda"]')?.dataset.value)-12/14.7)<.001,{},{timeout:30000});
-  await page.locator('#build-open').click();
-  await page.locator('#stim-stoich').fill('10');
-  await page.locator('#build-save').click();
+  await rootPage.locator('#build-open').click();
+  await rootPage.locator('#stim-stoich').fill('10');
+  await rootPage.locator('#build-save').click();
   await page.waitForFunction(()=>Math.abs(Number(document.querySelector('#stim-readback [data-channel="afr"]')?.dataset.value)-8.2)<.01&&Math.abs(Number(document.querySelector('#stim-readback [data-channel="lambda"]')?.dataset.value)-.82)<.001,{},{timeout:30000});
-  await page.locator('#build-open').click();
-  await page.locator('#stim-stoich').fill('14.7');
-  await page.locator('#build-save').click();
+  await rootPage.locator('#build-open').click();
+  await rootPage.locator('#stim-stoich').fill('14.7');
+  await rootPage.locator('#build-save').click();
   console.log('Native AFR and lambda linked, including adjustable stoichiometric AFR.');
-  await page.locator('#stim-profile').selectOption('track');
-  await page.locator('#stim-play').click();
+  await rootPage.locator('#stim-profile').selectOption('track');
+  await rootPage.locator('#stim-play').click();
   await page.waitForFunction(()=>Number(document.querySelector('#stim-readback [data-channel="rpm"]')?.dataset.value)>4000,{},{timeout:30000});
-  await page.locator('#stim-play').click();
-  assert.equal(await page.locator('#stim-play').getAttribute('aria-pressed'),'false');
+  await rootPage.locator('#stim-play').click();
+  assert.equal(await rootPage.locator('#stim-play').getAttribute('aria-pressed'),'false');
   console.log('Native driving profile verified through guest RPM readback.');
   console.log('Native telemetry readback verified: RPM 850 -> 2800 -> 4200 -> 0, MAP 65 kPa.');
  }

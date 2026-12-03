@@ -3,7 +3,7 @@ import {readMsq,encodeMsq,loadPreview} from '../msq.mjs';
 const embedded=window.parent!==window&&new URLSearchParams(location.search).get('embedded')==='1';
 if(embedded)document.body.classList.add('embedded-kiosk');
 const tellParent=(type,extra={})=>{if(embedded)window.parent.postMessage({type,...extra},location.origin);};
-let embeddedProject=null,manifestReady=false;
+let embeddedProject=null,manifestReady=false,externalSimulation=null;
 const $=id=>document.getElementById(id),canvas=$('screen'),start=$('demo'),status=$('game-status'),log=$('log'),mode=$('s-status');
 const upper=$('upper-screen'),lower=$('lower-screen'),upperCtx=upper.getContext('2d',{alpha:false}),lowerCtx=lower.getContext('2d',{alpha:false});
 upperCtx.imageSmoothingEnabled=false;lowerCtx.imageSmoothingEnabled=false;
@@ -118,7 +118,7 @@ function applyStoich(n){
  if(!Number.isFinite(n)||n<5||n>20)return;
  const lambda=Number(stimInputs[3].input.value)/stoichAFR;stoichAFR=n;setMixtureRange();stimInputs[3].input.value=String(lambda*stoichAFR);syncMixture();sendStim();
 }
-function stimPacket(){const values=driving&&driveRaw?[...driveRaw]:stimInputs.map(x=>Number(x.input.value));if(driving&&driveRaw)values[3]*=stoichAFR/14.7;values[4]=values[3]/stoichAFR;return [$('stim-enable').checked?1:0,...values];}
+function stimPacket(){if(embedded&&externalSimulation)return [externalSimulation.enabled?1:0,...externalSimulation.values];const values=driving&&driveRaw?[...driveRaw]:stimInputs.map(x=>Number(x.input.value));if(driving&&driveRaw)values[3]*=stoichAFR/14.7;values[4]=values[3]/stoichAFR;return [$('stim-enable').checked?1:0,...values];}
 let stimSent=0;
 const aliases=[['rpm','engineSpeed','RPMValue','engineRpm'],['map','mapValue','manifoldPressure','mapFast','mapSlow','manifoldAbsolutePressure'],['tps','TPSValue','tps1','throttlePosition','throttlePos','pedalPosition'],['afr','AFRValue','afr1','afr2','airFuelRatio'],['lambda','lambda1','lambda2'],['clt','coolant','coolantTemperature','cltValue'],['iat','intake','mat','intakeAirTemperature','iatValue'],['batteryVoltage','VBatt','battery','batt'],['fuelLoad','ignitionLoad','ignLoad','engineLoad','load','veLoad','fuelingLoad']];
 const bindingSelects=[];
@@ -141,7 +141,7 @@ function populateBindings(d){
  updateMixtureVisibility(d);
  $('stim-axis-list').textContent=exact.size?'INI table trace channels: '+[...exact].join(', '):'No explicit table-axis channels found in this INI.';
 }
-function stimBindings(){return bindingSelects.map((s,i)=>({signal:i+1,name:s.value})).filter(x=>x.name);}
+function stimBindings(){if(embedded&&externalSimulation&&Array.isArray(externalSimulation.bindings))return externalSimulation.bindings;return bindingSelects.map((s,i)=>({signal:i+1,name:s.value})).filter(x=>x.name);}
 let stimInFlight=false,stimPending=null,sharedReadback=[];let lastSharedPublish=0;
 function flushStim(){if(!worker||!memory||stimInFlight||!stimPending)return;stimInFlight=true;worker.postMessage(stimPending);stimPending=null;stimSent=performance.now();}
 function sendStim(){if(worker&&manifest?.stimProtocol===2){stimPending={type:'stim',values:stimPacket(),bindings:stimBindings(),seq:++stimSequence};flushStim();}publishSharedStim();}function publishSharedStim(){if(!embedded||!embeddedProject||performance.now()-lastSharedPublish<100)return;lastSharedPublish=performance.now();const packet=stimPacket();tellParent('brick-native-stim-state',{enabled:packet[0]===1,values:packet.slice(1),readback:sharedReadback,bindings:stimBindings(),build:engineBuild,stoich:stoichAFR,mode:$('stim-profile').value,playing:driving,elapsed:driveElapsed});}
@@ -170,7 +170,7 @@ function driveTick(now){
  }
  requestAnimationFrame(driveTick);
 }
-requestAnimationFrame(driveTick);setInterval(publishSharedStim,250);
+requestAnimationFrame(driveTick);setInterval(publishSharedStim,250);if(embedded)new MutationObserver(()=>tellParent('brick-native-trace',{valid:$('native-trace').dataset.valid==='1',text:$('native-trace').textContent})).observe($('native-trace'),{attributes:true,childList:true,characterData:true,subtree:true});
 $('stim-profile').onchange=()=>{stopDrive();driveElapsed=0;if($('stim-profile').value!=='manual')setStim(drivingSample($('stim-profile').value,0));};
 $('stim-play').onclick=()=>{if(driving){stopDrive();return;}if($('stim-profile').value==='manual')$('stim-profile').value='street';$('stim-enable').checked=true;driveStarted=performance.now()-driveElapsed*1000;lastDriveTick=0;driving=true;$('stim-play').textContent='Pause drive';$('stim-play').setAttribute('aria-pressed','true');setStim(drivingSample($('stim-profile').value,driveElapsed));};
 $('stim-enable').onchange=()=>{if(!$('stim-enable').checked)stopDrive();sendStim();};
@@ -239,12 +239,14 @@ $('stim-stoich').addEventListener('input',()=>{$('build-fuel').value=fuelChoice(
 try{const saved=JSON.parse(localStorage.getItem(buildStorageKey)||'null');if(saved?.version===1&&saved.build&&typeof saved.build==='object'){engineBuild=configureDrivingBuild(saved.build);preferredBoost=Number.isFinite(saved.preferredBoost)?Math.max(0,Math.min(28,saved.preferredBoost)):engineBuild.boostPsi;const fuel=Number(saved.stoich);if(Number.isFinite(fuel)&&fuel>=5&&fuel<=20)applyStoich(fuel);savedBuild=true;}}catch{}
 fillBuildDraft(engineBuild,engineBuild.aspiration==='na'?preferredBoost:engineBuild.boostPsi,stoichAFR);
 showActiveBuild();setStim(buildPreset(engineBuild,'idle'));
-if(!savedBuild)openBuild();
+if(!savedBuild&&!embedded)openBuild();
 for(const id of ['idle','cruise','pull','stop'])$('stim-'+id).onclick=()=>{stopDrive();driveElapsed=0;$('stim-profile').value='manual';$('stim-enable').checked=true;setStim(buildPreset(engineBuild,id));};
 $('restart').onclick=()=>{if(embedded)tellParent('brick-native-restart');else location.reload();};start.onclick=boot;
 if(embedded){const software=document.querySelector('a[href="?sw=1"]');software?.addEventListener('click',e=>{e.preventDefault();tellParent('brick-native-restart',{software:true});});}
 window.addEventListener('message',e=>{
  if(!embedded||e.origin!==location.origin||e.source!==window.parent)return;
+ if(e.data?.type==='brick-native-stim-sample'){const s=e.data.state;if(!s||!Array.isArray(s.values)||s.values.length!==9||!s.values.every(Number.isFinite))return;externalSimulation=s;sendStim();return;}
+ if(e.data?.type==='brick-native-open-map'){if(worker&&memory&&manifest.traceProtocol&&[...$('map-select').options].some(o=>o.value===e.data.id)){worker.postMessage({type:'open-table',id:e.data.id,seq:++mapSerial});lower.focus();}return;}
  if(e.data?.type==='brick-native-stim-control'){
   const s=e.data.state;if(!s||!Array.isArray(s.values)||s.values.length!==9||!s.values.every(Number.isFinite))return;
   stopDrive(false);if(Number.isFinite(s.stoich)&&s.stoich>=5&&s.stoich<=20)applyStoich(s.stoich);
@@ -258,6 +260,6 @@ window.addEventListener('message',e=>{
  if(e.data?.type!=='brick-native-start'||!manifestReady||worker||start.disabled)return;
  const p=e.data.project;
  if(typeof p?.raw!=='string'||!p.raw){tellParent('brick-native-error',{message:'No valid INI was provided.'});return;}
- embeddedProject=p;boot();
+ embeddedProject=p;if(p.simulation&&Array.isArray(p.simulation.values)&&p.simulation.values.length===9&&p.simulation.values.every(Number.isFinite))externalSimulation=p.simulation;boot();
 });
 (async()=>{try{const r=await fetch('./manifest.json',{cache:'no-store'});if(!r.ok)throw Error('Build has not been published');manifest=await r.json();if(!manifest.ready||manifest.offlineOnly!==true||manifest.emulatorCommit!=='4e7b35f99338ca0f5be579e2819ca40c32b8d70b')throw Error('Verified build unavailable');start.disabled=false;manifestReady=true;checkIntro();preloadRom();preloadCore();if(crossOriginIsolated&&typeof SharedArrayBuffer!=='undefined')preloadWorker();status.textContent='Ready — '+manifest.sourceCommit.slice(0,8)+' native build.';tellParent('brick-native-ready',{sourceCommit:manifest.sourceCommit,isolated:crossOriginIsolated});if(manifest.stimProtocol!==2){$('stim-status').textContent='Live simulator unavailable in this executable revision.';for(const el of document.querySelectorAll('.engine-stim input,.engine-stim button,.engine-stim select'))el.disabled=true;}}catch(e){status.textContent=e.message;tellParent('brick-native-error',{message:e.message});}})();
