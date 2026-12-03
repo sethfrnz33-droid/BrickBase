@@ -110,4 +110,4 @@ nativeButton.addEventListener('click',()=>{
  autoStartSample=false;try{const p=currentProject();if(nativeRunning||nativeSent||!nativeAvailable){loadNative(p);return;}if(nativeAvailable)sendNative(p);else loadNative(p);}catch(e){nativeLabel.textContent=e.message;}
 });
 // Start only the selected station after listeners are installed.
-if(new URLSearchParams(location.search).get('station')==='dsi')selectView('dsi');else loadNative();requestAnimationFrame(fitStationFrames);new ResizeObserver(fitStationFrames).observe(document.querySelector('.station-launch'));
+if(new URLSearchParams(location.search).get('station')==='dsi')selectView('dsi');else selectView('3ds');requestAnimationFrame(fitStationFrames);new ResizeObserver(fitStationFrames).observe(document.querySelector('.station-launch'));
