@@ -20,19 +20,39 @@ capture.addEventListener('change',async()=>{const f=capture.files?.[0];if(!f){fi
 $('msq').addEventListener('change',async()=>{const selected=$('msq').files?.[0];msq=null;msqError='';msqReading=!!selected;if(!selected){analyze();return;}try{const parsed=await readMsq(selected);if($('msq').files?.[0]!==selected)return;msq=parsed;msqReading=false;analyze();}catch(e){if($('msq').files?.[0]!==selected)return;msqReading=false;msqError=e.message;$('msq-status').textContent=msqError;report=null;}});
 $('sample').addEventListener('click',sample);$('analyze').addEventListener('click',analyze);search.addEventListener('input',renderValues);
 
-function selectView(isBrowser){
- $('ds').hidden=isBrowser;$('browser').hidden=!isBrowser;
- for(const [id,active] of [['ds-tab',!isBrowser],['browser-tab',isBrowser]]){
+function stopNative(){autoStartSample=false;clearTimeout(nativeReadyTimer);if(dsFrame.getAttribute('src'))dsFrame.removeAttribute('src');nativeAvailable=false;nativeRunning=false;nativePending=null;nativeButton.disabled=true;nativeLabel.textContent='3DS station paused.';}
+let selectedStation='3ds',dsiEpoch=0;
+const dsiFrame=$('dsi-frame'),dsiLabel=$('dsi-status'),dsiButton=$('dsi-launch');
+async function startDsi(){
+ const epoch=++dsiEpoch;dsiButton.disabled=true;dsiLabel.textContent='Checking native DSi runtime and NDS…';
+ try{
+  const res=await fetch('/playground/dsi/runtime/manifest.json',{cache:'no-store'});if(!res.ok)throw Error('DSi runtime has not been published.');
+  const m=await res.json();if(m.commit!=='4aee467df214df7f2f346bcba2219dd7bfafc4b2'||m.offlineOnly!==true)throw Error('Unverified DSi runtime.');
+  if(epoch!==dsiEpoch||selectedStation!=='dsi')return;
+  dsiFrame.hidden=false;dsiFrame.src='/playground/dsi/runtime/index.html?embedded=1&station='+Date.now();dsiLabel.textContent='Booting native DSi station…';dsiButton.textContent='Restart DSi';dsiButton.disabled=false;
+ }catch(e){if(epoch===dsiEpoch){dsiLabel.textContent=e.message;dsiButton.disabled=false;}}
+}
+function selectView(station){
+ selectedStation=station;
+ $('ds').hidden=station!=='3ds';$('dsi').hidden=station!=='dsi';$('browser').hidden=station!=='browser';
+ for(const [id,active] of [['ds-tab',station==='3ds'],['dsi-tab',station==='dsi'],['browser-tab',station==='browser']]){
   const button=$(id);button.setAttribute('aria-pressed',String(active));button.querySelector('.station-indicator').textContent=active?'SELECTED':'SELECT STATION';
  }
- if(isBrowser){autoStartSample=false;if(dsFrame.getAttribute('src')){dsFrame.removeAttribute('src');nativeAvailable=false;nativeRunning=false;nativePending=null;nativeButton.disabled=true;nativeLabel.textContent='3DS station paused.';}if(!browserStarted)startBrowser();else sendFrame();}else{if(!dsFrame.getAttribute('src')){try{loadNative(currentProject());}catch(e){loadNative();nativeLabel.textContent=e.message;}}}
+ if(station!=='3ds')stopNative();
+ if(station!=='dsi'){dsiEpoch++;dsiFrame.removeAttribute('src');dsiFrame.hidden=true;dsiButton.disabled=false;}
+ if(station!=='browser'&&browserStarted){frame.removeAttribute('src');frame.hidden=true;browserStarted=false;browserReady=false;}
+ if(station==='dsi'){if(!dsiFrame.getAttribute('src'))startDsi();}
+ else if(station==='browser'){if(!browserStarted)startBrowser();else sendFrame();}
+ else if(!dsFrame.getAttribute('src')){try{loadNative(currentProject());}catch(e){loadNative();nativeLabel.textContent=e.message;}}
 }
+window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===dsiFrame.contentWindow&&selectedStation==='dsi'&&e.data?.type==='brick-dsi-status')dsiLabel.textContent=String(e.data.message).slice(0,180);});
+dsiButton.addEventListener('click',startDsi);
 function startBrowser(){
  if(!browserStarted){browserStarted=true;frame.hidden=false;frame.src='/playground/browser/';$('browser-launch').textContent='Reload browser demo';}
  else sendFrame();
 }
 $('browser-launch').addEventListener('click',()=>{if(projectReading||msqReading||msqError){status.textContent=msqError||'Project files are still loading.';return;}if(!report)analyze();startBrowser();});
-$('ds-tab').addEventListener('click',()=>selectView(false));$('browser-tab').addEventListener('click',()=>selectView(true));
+$('ds-tab').addEventListener('click',()=>selectView('3ds'));$('dsi-tab').addEventListener('click',()=>selectView('dsi'));$('browser-tab').addEventListener('click',()=>selectView('browser'));
 $('report-download').addEventListener('click',()=>{if(!report)return;const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));const a=node('a');a.href=url;a.download='brickos-compatibility-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 $('consent').addEventListener('change',()=>$('send').disabled=!file||!$('consent').checked);
 $('send').addEventListener('click',async()=>{if(!file||!$('consent').checked)return;const selected=file,contact=$('contact');if(!contact.checkValidity()){shareStatus.textContent='Enter a valid email or leave it blank.';return;}$('send').disabled=true;shareStatus.textContent='Sending the original INI with your permission…';try{const response=await fetch('/api/compatibility/share',{method:'POST',headers:{'content-type':'application/octet-stream','x-ini-name':encodeURIComponent(selected.name),'x-ini-consent':'yes','x-contact-email':contact.value.trim()},body:selected});const result=await response.json();if(!response.ok||!result.accepted)throw Error(result.error||'Submission unavailable');shareStatus.textContent='INI accepted for delivery to Brick ECU. Thank you.';$('consent').checked=false;}catch(e){shareStatus.textContent=e.message+' You can also email the original INI manually to brickecu@gmail.com.';}finally{$('send').disabled=!file||!$('consent').checked;}});
@@ -71,5 +91,5 @@ window.addEventListener('message',e=>{
 nativeButton.addEventListener('click',()=>{
  autoStartSample=false;try{const p=currentProject();if(nativeRunning||nativeSent||!nativeAvailable){loadNative(p);return;}if(nativeAvailable)sendNative(p);else loadNative(p);}catch(e){nativeLabel.textContent=e.message;}
 });
-// Start the frame only after its message listener is installed; no second project picker.
-loadNative();
+// Start only the selected station after listeners are installed.
+if(new URLSearchParams(location.search).get('station')==='dsi')selectView('dsi');else loadNative();

@@ -2470,7 +2470,7 @@ async function loadRomBytes(romBytes, romName = "game.nds") {
   resetBtn.disabled = false;
   pauseBtn.textContent = "Pause";
   saveValue.textContent = saveBytes.length ? "ok" : "new";
-  canvas.focus();
+  brickBottom.focus({preventScroll:true});
   setRtcFromHost();
   renderFrame();
   audio.startPreferred();
@@ -2519,28 +2519,19 @@ async function bootFirmwareMenu() {
 }
 
 async function autoloadRomFromQuery() {
-  const romParam = new URL(location.href).searchParams.get("rom");
-  if (!romParam) return;
-
-  try {
-    const romUrl = new URL(romParam, location.href);
-    if (romUrl.origin !== location.origin) {
-      throw new Error("ROM URL must use the same origin as the app");
-    }
-
-    setStatus("Downloading test ROM");
-    const response = await fetch(romUrl);
-    if (!response.ok) {
-      throw new Error(`${response.status} ${response.statusText}`);
-    }
-
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    const fallbackName = romUrl.pathname.split("/").pop() || "autoload.nds";
-    await loadRomBytes(bytes, decodeURIComponent(fallbackName));
-  } catch (error) {
-    console.error(error);
-    setStatus("ROM autoload failed");
-  }
+ try {
+  const file='/downloads/handhelds/Brick-Tuner-Suite-DSi.nds';
+  const expected='473937739a944c16f4d6f5b228521e6d6bf354b1b61cad2f9a4d12ba7afc6aca';
+  setStatus('Loading Brick Tuner Suite NDS…');
+  const response=await fetch(file,{cache:'no-cache'});
+  if(!response.ok)throw Error('Brick DSi NDS has not been published');
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  if(bytes.length!==10814464)throw Error('Brick DSi NDS has not been published or has the wrong size');
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+  if(digest!==expected)throw Error('Brick DSi NDS checksum mismatch');
+  consoleModeSelect.value='nds';bootModeSelect.value='direct';
+  await loadRomBytes(bytes,'Brick-Tuner-Suite-DSi.nds');
+ }catch(error){console.error(error);setStatus(error.message);}
 }
 
 function setRtcFromHost() {
@@ -2563,6 +2554,8 @@ function renderFrame() {
   const size = Module._pilas_get_framebuffer_size(instance);
   if (!ptr || size < frameBytes) return;
   videoRenderer.draw(Module.HEAPU8, ptr);
+  brickTopCtx.drawImage(canvas,0,0,256,192,0,0,256,192);
+  brickBottomCtx.drawImage(canvas,0,192,256,192,0,0,256,192);
 }
 
 function combinedMask() {
@@ -3171,6 +3164,44 @@ globalThis.PilasMelonDS = {
   get renderer() { return videoRenderer?.mode || ""; },
 };
 
+
+const brickTop=document.getElementById('brick-top'),brickBottom=document.getElementById('brick-bottom');
+const brickTopCtx=brickTop.getContext('2d',{alpha:false}),brickBottomCtx=brickBottom.getContext('2d',{alpha:false});
+const brickState=document.getElementById('brick-dsi-state');
+const brickKeys={ArrowUp:6,ArrowDown:7,ArrowLeft:5,ArrowRight:4,KeyZ:0,KeyA:1,KeyX:10,KeyS:11,KeyQ:9,KeyW:8,Enter:3,Backspace:2};
+const brickPressed=new Map(),brickPointers=new Map();
+function brickApply(){
+ keyboardMask=0xfff;touchButtonMask=0xfff;
+ for(const bits of brickPressed.values())for(const bit of bits)keyboardMask&=~(1<<bit);
+ for(const bits of brickPointers.values())for(const bit of bits)touchButtonMask&=~(1<<bit);
+ applyInputMask();
+}
+for(const type of ['keydown','keyup'])window.addEventListener(type,e=>{
+ const bits=e.code==='KeyE'?[8,9]:Object.hasOwn(brickKeys,e.code)?[brickKeys[e.code]]:null;
+ if(!bits)return;e.preventDefault();e.stopImmediatePropagation();
+ if(type==='keydown')brickPressed.set(e.code,bits);else brickPressed.delete(e.code);brickApply();
+},true);
+for(const button of document.querySelectorAll('[data-brick-bits]')){
+ const bits=button.dataset.brickBits.split(',').map(Number);
+ button.addEventListener('pointerdown',e=>{e.preventDefault();button.setPointerCapture(e.pointerId);brickPointers.set(e.pointerId,bits);button.classList.add('active');brickApply();brickBottom.focus({preventScroll:true});});
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(event,e=>{brickPointers.delete(e.pointerId);button.classList.remove('active');brickApply();});
+}
+let brickTouch=null;
+function brickTouchAt(e,active){
+ if(!Module||!instance)return;
+ if(!active){Module._pilas_set_touch(instance,0,0,0);return;}
+ const r=brickBottom.getBoundingClientRect(),x=Math.max(0,Math.min(255,Math.floor((e.clientX-r.left)*256/r.width))),y=Math.max(0,Math.min(191,Math.floor((e.clientY-r.top)*192/r.height)));
+ Module._pilas_set_touch(instance,x,y,1);
+}
+brickBottom.addEventListener('pointerdown',e=>{if(brickTouch!==null)return;e.preventDefault();brickTouch=e.pointerId;brickBottom.setPointerCapture(e.pointerId);brickBottom.focus({preventScroll:true});brickTouchAt(e,true);});
+brickBottom.addEventListener('pointermove',e=>{if(e.pointerId===brickTouch)brickTouchAt(e,true);});
+for(const event of ['pointerup','pointercancel','lostpointercapture'])brickBottom.addEventListener(event,e=>{if(e.pointerId!==brickTouch)return;brickTouch=null;brickTouchAt(e,false);});
+window.addEventListener('blur',()=>{brickPressed.clear();brickPointers.clear();brickTouch=null;brickApply();if(Module&&instance)Module._pilas_set_touch(instance,0,0,0);document.querySelectorAll('[data-brick-bits].active').forEach(b=>b.classList.remove('active'));});
+document.getElementById('brick-power').addEventListener('click',()=>{location.reload();});
+document.getElementById('brick-fullscreen').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();else document.querySelector('.brick-dsi').requestFullscreen?.();});
+document.getElementById('brick-audio').addEventListener('click',()=>audioBtn.click());
+new MutationObserver(()=>{const message=statusText.textContent;brickState.textContent=message;parent.postMessage({type:'brick-dsi-status',message},location.origin);}).observe(statusText,{subtree:true,childList:true,characterData:true});
+
 async function startApp() {
   romInput.disabled = true;
   ciaInput.disabled = true;
@@ -3182,7 +3213,7 @@ async function startApp() {
   syncFullscreenClass();
   applyStoredUiOptions();
   renderBindingsPanel();
-  await setRenderer(getPreferredRendererMode());
+  await setRenderer("canvas2d",false);
   bootCore();
 }
 

@@ -104,3 +104,6 @@ body.kiosk-lab .lab .station-launch #ds-frame{height:max(1000px,calc(100dvh - 20
  .kiosk-workspace{grid-template-columns:minmax(0,1fr)}
  body.kiosk-lab .lab .station-launch #ds-frame{height:clamp(920px,160vw,1300px)}
 }
+
+/* Native DSi shares the same station viewport, not a separate page. */
+body.kiosk-lab .lab .station-launch #dsi-frame{height:max(760px,calc(100dvh - 210px));min-height:0;border:0;background:#080f11}body.kiosk-lab .lab .station-launch #dsi-frame[hidden]{display:none}@media(max-width:760px){body.kiosk-lab .lab .station-launch #dsi-frame{height:clamp(580px,133vw,960px)}}

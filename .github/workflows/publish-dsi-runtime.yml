@@ -40,6 +40,7 @@ jobs:
           0282a61bf34907509f0fa2ddb569ae6cee4c5829 src/styles.css
           HASHES
           node scripts/prepare-dsi-runtime.mjs
+          node scripts/brick-dsi-shell.mjs
           printf '%s\n' 'Upstream GPL source: https://github.com/josepilas/pilas-melonds' 'Pinned runtime: https://github.com/josepilas/pilas-melonds/tree/4aee467df214df7f2f346bcba2219dd7bfafc4b2' 'Brick offline modifications: scripts/prepare-dsi-runtime.mjs' > "$p/SOURCE.txt"
       - name: Smoke test runtime initialization
         run: |
