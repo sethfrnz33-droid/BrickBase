@@ -2519,9 +2519,9 @@ async function bootFirmwareMenu() {
 }
 
 async function brickLoadVerified(bytes){
- if(bytes.length!==10814464)throw Error('Brick DSi NDS has not been published or has the wrong size');
+ if(![10814464,10817536].includes(bytes.length))throw Error('Brick DSi NDS has not been published or has the wrong size');
  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
- if(digest!=='473937739a944c16f4d6f5b228521e6d6bf354b1b61cad2f9a4d12ba7afc6aca')throw Error('Brick DSi NDS checksum mismatch');
+ if(!((bytes.length===10814464&&digest==='473937739a944c16f4d6f5b228521e6d6bf354b1b61cad2f9a4d12ba7afc6aca')||(bytes.length===10817536&&digest==='3529a8e496a39ebbab539cccb7e455cebbb8d7e20ff2e9ed642db4879bab9ff6')))throw Error('Brick DSi NDS checksum mismatch');
  consoleModeSelect.value='nds';bootModeSelect.value='direct';
  await loadRomBytes(bytes,'Brick-Tuner-Suite-DSi.nds');
 }
