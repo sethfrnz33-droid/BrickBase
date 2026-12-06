@@ -3209,6 +3209,8 @@ const brickFull=document.getElementById('brick-fullscreen');brickFull.addEventLi
 document.getElementById('brick-audio').addEventListener('click',()=>audioBtn.click());
 new MutationObserver(()=>{const message=statusText.textContent;brickState.textContent=message;parent.postMessage({type:'brick-dsi-status',message},location.origin);}).observe(statusText,{subtree:true,childList:true,characterData:true});
 
+window.addEventListener('message',e=>{if(e.source===window.parent&&e.origin===location.origin&&e.data?.type==='brick-playground-display'&&['phone','desktop'].includes(e.data.mode))document.body.classList.toggle('phone-console',e.data.mode==='phone');});
+
 async function startApp() {
   romInput.disabled = true;
   ciaInput.disabled = true;
@@ -3225,5 +3227,3 @@ async function startApp() {
 }
 
 startApp();
-
-window.addEventListener('message',e=>{if(e.source===window.parent&&e.origin===location.origin&&e.data?.type==='brick-playground-display'&&['phone','desktop'].includes(e.data.mode))document.body.classList.toggle('phone-console',e.data.mode==='phone');});
