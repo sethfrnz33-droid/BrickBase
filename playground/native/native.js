@@ -2,6 +2,8 @@ import {drivingSample,configureDrivingBuild,defaultBuild,buildPreset,normalizeBu
 import {readMsq,encodeMsq,loadPreview} from '../msq.mjs';
 const embedded=window.parent!==window&&new URLSearchParams(location.search).get('embedded')==='1';
 if(embedded)document.body.classList.add('embedded-kiosk');
+window.addEventListener('message',e=>{if(e.source===window.parent&&e.origin===location.origin&&e.data?.type==='brick-playground-display'&&['phone','desktop'].includes(e.data.mode))document.body.classList.toggle('phone-console',e.data.mode==='phone');});
+
 const tellParent=(type,extra={})=>{if(embedded)window.parent.postMessage({type,...extra},location.origin);};
 let embeddedProject=null,manifestReady=false,externalSimulation=null;
 const $=id=>document.getElementById(id),canvas=$('screen'),start=$('demo'),status=$('game-status'),log=$('log'),mode=$('s-status');

@@ -48,18 +48,32 @@ try{
  await rootPage.goto(base+'/playground/?sw=1&manual=1&sample=small');
  assert.equal(await rootPage.evaluate(()=>crossOriginIsolated),true);
  await rootPage.locator('#lab-status').filter({hasText:'Local analysis complete'}).waitFor({timeout:30000});
- // Exercise the actual guided spotlight before starting the emulator.
+ // Verify the guide never scrolls, and controls remain usable with it open.
  for(const viewport of [{width:1440,height:1000},{width:390,height:740}]){
   await rootPage.setViewportSize(viewport);
   await rootPage.locator('#tour-open').click();
-  for(const name of ['included-project','stations','engine-build','drive-profile','engine-presets','project-files','compatibility-stats']){
-   await rootPage.waitForFunction(n=>document.querySelector('.tour-highlight')?.dataset.tour===n&& !document.querySelector('#tour-spotlight').hidden,name);
-   const bounds=await rootPage.evaluate(()=>{const target=document.querySelector('.tour-highlight').getBoundingClientRect(),spot=document.querySelector('#tour-spotlight').getBoundingClientRect(),card=document.querySelector('#demo-tour').getBoundingClientRect();const intersection=(a,b)=>Math.max(0,Math.min(a.right,b.right)-Math.max(a.left,b.left))*Math.max(0,Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top));return {visible:intersection(target,spot)>0,separate:intersection(spot,card)<1,cardFits:card.left>=0&&card.top>=0&&card.right<=innerWidth+1&&card.bottom<=innerHeight+1};});
-   assert.ok(bounds.visible&&bounds.separate&&bounds.cardFits,JSON.stringify({name,viewport,bounds}));
-   await rootPage.locator('#tour-next').click();
+  for(const name of ['stations','engine-build','drive-profile','engine-presets','project-files','included-project','compatibility-stats']){
+   await rootPage.waitForFunction(n=>document.querySelector('.tour-highlight')?.dataset.tour===n||n==='compatibility-stats'&&document.querySelector('.tour-highlight')?.dataset.tour==='compatibility-heading',name);
+   const before=await rootPage.evaluate(()=>({x:scrollX,y:scrollY}));
+   await rootPage.locator('[data-tour="'+name+'"]').scrollIntoViewIfNeeded();
+   await rootPage.waitForTimeout(120);
+   const bounds=await rootPage.evaluate(()=>{const c=document.querySelector('#demo-tour').getBoundingClientRect();return {fits:c.left>=0&&c.top>=0&&c.right<=innerWidth+1&&c.bottom<=innerHeight+1,nonModal:!document.querySelector('#demo-tour').matches(':modal'),transparent:getComputedStyle(document.querySelector('#tour-spotlight')).pointerEvents==='none'};});
+   assert.ok(bounds.fits&&bounds.nonModal&&bounds.transparent,JSON.stringify({name,viewport,bounds}));
+   if(name==='engine-build'){await rootPage.locator('#build-open').click();await rootPage.locator('#build-dialog[open]').waitFor();await rootPage.locator('#build-close').click();}
+   if(name==='project-files'){await rootPage.locator('#ini').setInputFiles({name:'guide-test.ini',mimeType:'text/plain',buffer:Buffer.from(fixture)});await rootPage.locator('#lab-status').filter({hasText:'Local analysis complete'}).waitFor({timeout:30000});}
+   const scroll=await rootPage.evaluate(()=>({x:scrollX,y:scrollY}));
+   await rootPage.locator('#tour-next').click();await rootPage.waitForTimeout(100);
+   assert.deepEqual(await rootPage.evaluate(()=>({x:scrollX,y:scrollY})),scroll,'Guide must not change page scroll');
   }
   assert.equal(await rootPage.locator('#tour-spotlight').isVisible(),false);
   assert.equal(await rootPage.locator('.tour-highlight').count(),0);
+  if(viewport.width===390){
+   await rootPage.locator('body.phone-mode').waitFor();
+   await rootPage.locator('#view-mode-toggle').click();await rootPage.locator('body.desktop-forced').waitFor();
+   await rootPage.locator('#view-mode-toggle').click();await rootPage.locator('body.phone-mode').waitFor();
+   const child=await (await rootPage.locator('#ds-frame').elementHandle()).contentFrame();await child.locator('body.phone-console').waitFor();
+   const sizes=await child.evaluate(()=>{const a=document.querySelector('#upper-screen').getBoundingClientRect(),b=document.querySelector('#lower-screen').getBoundingClientRect(),c=document.querySelector('#touch-controls').getBoundingClientRect();return {sameWidth:Math.abs(a.width-b.width)<2,below:c.top>=b.bottom-1};});assert.ok(sizes.sameWidth&&sizes.below,JSON.stringify(sizes));
+  }
  }
  await rootPage.setViewportSize({width:1440,height:1000});
  await rootPage.locator('#ini').setInputFiles({name:'mixture-test.ini',mimeType:'text/plain',buffer:Buffer.from(mixtureFixture)});

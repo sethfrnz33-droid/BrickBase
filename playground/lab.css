@@ -130,3 +130,49 @@ body.kiosk-lab #demo-tour p{font-size:.9rem;line-height:1.42;margin:8px 0}
 body.kiosk-lab #demo-tour .tour-target{margin:10px 0;padding:8px 10px;font-size:.8rem}
 body.kiosk-lab #demo-tour .tour-controls button{padding:8px 10px}
 @media(max-width:420px){body.kiosk-lab #demo-tour[open]{padding:12px}body.kiosk-lab #demo-tour h2{font-size:1.2rem}body.kiosk-lab #demo-tour p{font-size:.84rem}body.kiosk-lab #demo-tour .tour-controls button{padding:7px 8px}}
+
+/* Non-modal, pointer-transparent spotlight; the page remains fully interactive. */
+#tour-spotlight{box-shadow:0 0 0 200vmax rgba(2,8,9,.38),0 0 14px 3px rgba(157,221,53,.6);z-index:2147482999;pointer-events:none}
+body.kiosk-lab #demo-tour:not([hidden]){display:block;position:fixed;z-index:2147483000;inset:auto;left:8px;top:8px;margin:0;width:min(330px,calc(100% - 16px));box-sizing:border-box;padding:12px;max-height:52dvh;overflow:auto;overscroll-behavior:contain}
+body.kiosk-lab #demo-tour[hidden]{display:none!important}
+body.kiosk-lab #demo-tour .tour-controls{flex-wrap:wrap;justify-content:flex-end;gap:5px}
+body.kiosk-lab #demo-tour .tour-controls>div{margin-left:auto}
+body.kiosk-lab #demo-tour .tour-target{margin:8px 0;padding:6px 8px}
+body.kiosk-lab #demo-tour h2{font-size:1.1rem}
+body.kiosk-lab #demo-tour p{font-size:.82rem}
+body.kiosk-lab #demo-tour.tour-minimized h2,body.kiosk-lab #demo-tour.tour-minimized #tour-copy{display:none}
+body.kiosk-lab #demo-tour.tour-minimized{padding:7px 10px}
+.view-mode-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 8px;padding:7px 10px;border:1px solid #496450;background:#101c1b;border-radius:3px}
+.view-mode-bar strong,.view-mode-bar small{display:block}.view-mode-bar strong{color:#b2e975;font:750 .75rem Consolas,monospace;letter-spacing:.06em}.view-mode-bar small{font-size:.73rem;color:#b5c0ba;margin-top:3px}
+.view-mode-bar button{background:#182923;border:1px solid #6e994c;border-radius:3px;color:#e5e8e5;padding:9px 12px;min-height:42px;font-weight:700;cursor:pointer}
+.workspace-scroll{min-width:0}
+body.phone-mode .lab{width:100%;max-width:100%;padding:8px max(8px,env(safe-area-inset-right)) 18px max(8px,env(safe-area-inset-left))}
+body.phone-mode .kiosk-workspace{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+body.phone-mode .project-rail{display:contents}
+body.phone-mode .station-select{grid-column:1;grid-row:1}
+body.phone-mode .station-launch{grid-column:1;grid-row:2}
+body.phone-mode .shared-engine{grid-column:1;grid-row:3}
+body.phone-mode .project-panel{grid-column:1;grid-row:4}
+body.phone-mode .station-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+body.phone-mode .station-grid .station{display:flex!important;flex-direction:column;min-height:64px!important;justify-content:center;align-items:center;text-align:center;gap:4px!important}
+body.phone-mode .station-grid .station svg,body.phone-mode .station-grid .station-number,body.phone-mode .station-grid .station-indicator,body.phone-mode .station-grid .station-desc{display:none}
+body.phone-mode .station-grid .station-name{font-size:.78rem;line-height:1.2;overflow-wrap:anywhere}
+body.phone-mode .station-launch .launch-row .start-button{min-height:44px;max-width:50%}
+body.kiosk-lab.phone-mode .lab .station-launch #ds-frame{height:clamp(610px,calc(135vw + 205px),900px);min-height:0}
+body.kiosk-lab.phone-mode .lab .station-launch #dsi-frame{height:clamp(610px,calc(150vw + 155px),920px);min-height:0}
+body.kiosk-lab.phone-mode .lab .station-launch #native{height:max(560px,75dvh);min-height:0}
+body.phone-mode .shared-engine .stim-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+body.phone-mode .shared-engine button,body.phone-mode .shared-engine select,body.phone-mode .project-panel button,body.phone-mode .project-panel input,body.phone-mode .shared-engine input[type=number]{min-height:44px;font-size:16px}
+body.phone-mode .shared-engine input[type=range]{min-height:36px;touch-action:pan-y}
+body.phone-mode .project-files{grid-template-columns:minmax(0,1fr)}
+body.phone-mode .project-panel input{max-width:100%;width:100%}
+body.phone-mode .view-mode-bar button{max-width:48%;font-size:.8rem}
+body.desktop-forced .workspace-scroll{overflow-x:auto;overscroll-behavior-x:contain}
+body.desktop-forced .kiosk-workspace{min-width:1320px;grid-template-columns:220px minmax(780px,1fr) 300px;gap:8px}
+body.desktop-forced .project-rail{grid-column:1;display:block}
+body.desktop-forced .project-rail .station-grid,body.desktop-forced .project-rail .project-files{grid-template-columns:1fr}
+body.desktop-forced .project-rail .station-grid .station{display:grid!important;grid-template-columns:40px minmax(0,1fr)!important;grid-template-rows:auto auto auto!important}
+body.desktop-forced .project-rail .station svg,body.desktop-forced .project-rail .station-indicator{display:block}
+body.desktop-forced .station-launch{grid-column:2}
+body.desktop-forced .shared-engine{grid-column:3}
+body.kiosk-lab.desktop-forced .lab .station-launch iframe{height:max(650px,calc(100dvh - 200px))}

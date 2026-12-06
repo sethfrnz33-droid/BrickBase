@@ -3225,3 +3225,5 @@ async function startApp() {
 }
 
 startApp();
+
+window.addEventListener('message',e=>{if(e.source===window.parent&&e.origin===location.origin&&e.data?.type==='brick-playground-display'&&['phone','desktop'].includes(e.data.mode))document.body.classList.toggle('phone-console',e.data.mode==='phone');});
