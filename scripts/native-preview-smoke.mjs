@@ -45,7 +45,7 @@ try{
  const fixture=await readFile(resolve(root,'playground/sample.ini'),'utf8');
  assert.match(fixture,/\[Menu\]\s*menuDialog\s*=\s*main\b/i,'Native demo must declare its main menu');
  const mixtureFixture=fixture.replace('demoGain = scalar','useMetricOnInterface = bits, U08, 2, [0:0], "Imperial", "Metric"\nfuelAlgorithm = bits, U08, 2, [1:2], "MAP", "TPS", "MAF", "Other"\nveOverrideMode = bits, U08, 2, [3:4], "None", "MAP", "TPS", "Other"\ndemoGain = scalar').replace('loadBins = array, U16, 12, [4], "kPa", 1, 0, 20, 100, 0','loadBins = array, U16, 12, [4], "kPa", {!(veOverrideMode == 1 || (veOverrideMode == 0 && fuelAlgorithm == 0)) || useMetricOnInterface ? 1 : 0.145038}, 0, 20, 100, 0').replace('yBins = loadBins, map','yBins = loadBins, mapDisplay').replace('rpmK = { rpm / 1000 }','mapDisplay = { useMetricOnInterface ? map : map * 0.145038 }\nrpmK = { rpm / 1000 }').replace('ochBlockSize = 12','ochBlockSize = 14').replace('rpmK = { rpm / 1000 }','lambda = scalar, U16, 12, "", 0.001, 0\nrpmK = { rpm / 1000 }');
- await rootPage.goto(base+'/playground/?sw=1&manual=1');
+ await rootPage.goto(base+'/playground/?sw=1&manual=1&sample=small');
  assert.equal(await rootPage.evaluate(()=>crossOriginIsolated),true);
  await rootPage.locator('#lab-status').filter({hasText:'Local analysis complete'}).waitFor({timeout:30000});
  await rootPage.locator('#ini').setInputFiles({name:'mixture-test.ini',mimeType:'text/plain',buffer:Buffer.from(mixtureFixture)});
