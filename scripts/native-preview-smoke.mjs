@@ -48,6 +48,20 @@ try{
  await rootPage.goto(base+'/playground/?sw=1&manual=1&sample=small');
  assert.equal(await rootPage.evaluate(()=>crossOriginIsolated),true);
  await rootPage.locator('#lab-status').filter({hasText:'Local analysis complete'}).waitFor({timeout:30000});
+ // Exercise the actual guided spotlight before starting the emulator.
+ for(const viewport of [{width:1440,height:1000},{width:390,height:740}]){
+  await rootPage.setViewportSize(viewport);
+  await rootPage.locator('#tour-open').click();
+  for(const name of ['included-project','stations','engine-build','drive-profile','engine-presets','project-files','compatibility-stats']){
+   await rootPage.waitForFunction(n=>document.querySelector('.tour-highlight')?.dataset.tour===n&& !document.querySelector('#tour-spotlight').hidden,name);
+   const bounds=await rootPage.evaluate(()=>{const target=document.querySelector('.tour-highlight').getBoundingClientRect(),spot=document.querySelector('#tour-spotlight').getBoundingClientRect(),card=document.querySelector('#demo-tour').getBoundingClientRect();const intersection=(a,b)=>Math.max(0,Math.min(a.right,b.right)-Math.max(a.left,b.left))*Math.max(0,Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top));return {visible:intersection(target,spot)>0,separate:intersection(spot,card)<1,cardFits:card.left>=0&&card.top>=0&&card.right<=innerWidth+1&&card.bottom<=innerHeight+1};});
+   assert.ok(bounds.visible&&bounds.separate&&bounds.cardFits,JSON.stringify({name,viewport,bounds}));
+   await rootPage.locator('#tour-next').click();
+  }
+  assert.equal(await rootPage.locator('#tour-spotlight').isVisible(),false);
+  assert.equal(await rootPage.locator('.tour-highlight').count(),0);
+ }
+ await rootPage.setViewportSize({width:1440,height:1000});
  await rootPage.locator('#ini').setInputFiles({name:'mixture-test.ini',mimeType:'text/plain',buffer:Buffer.from(mixtureFixture)});
  await rootPage.locator('#lab-status').filter({hasText:'Local analysis complete'}).waitFor({timeout:30000});
  const child=await rootPage.locator('#ds-frame').elementHandle();page=await child.contentFrame();
