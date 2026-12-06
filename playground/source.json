@@ -1,9 +1,9 @@
 {
   "sourceRepository": "sethfrnz33-droid/BrickOS",
-  "sourceCommit": "8bc8b8e7cb676c2b9b689fdefbf2f1950ed0e2f0",
-  "release": "R70",
+  "sourceCommit": "6789c11ddc08b053279b68e935d2e914779f7230",
+  "release": "R87 browser review",
   "sourceFiles": {
-    "app.js": "a6e5fb44f962036c3498704c3686fa941f6baf2c",
+    "app.js": "bfd905db7696d7fdc2e8b4b6d3bc30f94bb5421b",
     "app.css": "e6b680d39d58bc9eaa4d2bea9d9c44c12a6fdd2a",
     "core.mjs": "bc1a1358189923aed6bd29e136720e6b81e14f47",
     "ini-fast-cache.mjs": "53601a4015fbd042fa90149c8f9174180bdc8cf2",

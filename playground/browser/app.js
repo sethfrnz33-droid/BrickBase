@@ -27,6 +27,24 @@ const staged=()=>[...S.edits.values()].filter(pendingEntry);
 const ramPlan=()=>calibrationWritePlan(staged().map(e=>({...e,original:expectedRam(e)})));
 const ramPending=()=>S.ramPages.size>0;
 let autoRamTimer=null;
+let browserWriterToken="",browserWriterContext=null;
+async function waitForWriter(){
+ const deadline=Date.now()+60000;
+ while(Date.now()<deadline){
+  const status=await api("/api/status");S.status=status;
+  if(!status.ecu_session_connected||status.ecu_signature!==S.ecuSignature||status.ini_sha256!==S.iniRevision)throw Error("ECU or INI changed while waiting");
+  if(status.cal_arbiter!==2)throw Error("Update BrickOS firmware for shared calibration");
+  if(!status.write_armed&&!status.ts_pc_writer_waiting)return status;
+  await new Promise(resolve=>setTimeout(resolve,350));
+ }
+ throw Error("Calibration writer still busy; edit retained");
+}
+async function armBrowser(bench,baseline){
+ const receipt=await api("/api/arm",{confirm:bench?"ISOLATED_BENCH_RAM_GPIO8":"BENCH_ONLY_ENGINE_STOPPED_BACKUP_SAVED",signature:S.ecuSignature,writer_source:"browser",revision:S.iniRevision,usb_epoch:baseline.usb_disconnects,cal_revision:baseline.cal_revision});
+ if(!/^[0-9a-f]{64}$/.test(receipt.writer_token||""))throw Error("No browser transaction token");
+ browserWriterToken=receipt.writer_token;browserWriterContext={writer_token:browserWriterToken,revision:S.iniRevision,usb_epoch:baseline.usb_disconnects};return receipt;
+}
+async function releaseBrowser(){const token=browserWriterToken;browserWriterToken="";browserWriterContext=null;if(token)await api("/api/disarm",{writer_token:token});}
 function cancelAutoRam(){clearTimeout(autoRamTimer);autoRamTimer=null;}
 function queueAutoRam(){
  cancelAutoRam();if(!S.autoRam)return;
@@ -114,7 +132,7 @@ setInterval(()=>{if(S.route==='tuning'&&!S.tuneBrowserOpen&&(!connected()||Date.
 let peerViewBusy=false,peerRetryAfter=0;const peerSeen=new WeakMap();
 function revisionKey(){const r=S.status?.cal_revision;return Number.isInteger(r)?`${S.status.boot_counter??0}:${r}`:null;}
 async function pollPeerView(){
- if(Date.now()<peerRetryAfter||peerViewBusy||document.hidden||S.working||S.iniBusy||iniLoadTask||previewFlight||S.liveBusy||statusInFlight||statusPollDue||!S.editor||!safeSignature()||!connected()||staged().length||!['tuner','tuning','settings','tables'].includes(S.route))return;
+ if(Date.now()<peerRetryAfter||peerViewBusy||document.hidden||S.working||S.iniBusy||iniLoadTask||previewFlight||S.liveBusy||statusInFlight||statusPollDue||!S.editor||!safeSignature()||!connected()||S.ramUncertain||S.status?.write_armed||!['tuner','tuning','settings','tables'].includes(S.route))return;
  if(document.activeElement?.matches('input,select,textarea'))return;
  const entries=[S.editor,S.editorAxes?.x,S.editorAxes?.y].filter(Boolean);
  const revision=revisionKey();if(revision===null)return;
@@ -126,11 +144,29 @@ async function pollPeerView(){
   const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),2400);let reply;
   try{const res=await fetch(`/api/background-read?args=${readArgs(def,entry.field.page,entry.start,len)}`,{cache:'no-store',signal:ctl.signal});if(!res.ok)return;reply=await res.json();}finally{clearTimeout(timer)}
   const bytes=unhex(reply.hex||'');
-  if(reply.status!==0||bytes.length!==len||S.working||S.iniBusy||S.definition!==def||S.ecuSignature!==sig||!connected()||staged().length||entry.original!==base||entry.current!==desired||![S.editor,S.editorAxes?.x,S.editorAxes?.y].includes(entry)||document.activeElement?.matches('input,select,textarea'))return;
+  if(reply.status!==0||bytes.length!==len||S.working||S.iniBusy||S.definition!==def||S.ecuSignature!==sig||!connected()||S.ramUncertain||S.status?.write_armed||entry.original!==base||entry.current!==desired||![S.editor,S.editorAxes?.x,S.editorAxes?.y].includes(entry)||document.activeElement?.matches('input,select,textarea'))return;
   if(revisionKey()!==revision)return;peerSeen.set(entry,revision);
-  if(hex(bytes)===hex(base))return;
-  entry.original=bytes.slice();entry.current=bytes.slice();
-  S.undo=[];S.redo=[];resetSettingPreviews();render();toast('ECU RAM changed on another client; view refreshed');
+  const expected=expectedRam(entry);
+  if(hex(bytes)===hex(expected))return;
+  // Never discard a verified-but-unburned local write or ambiguous outcome.
+  if(S.ramPages.has(entry.field.page)){
+    S.ramUncertain=true;S.autoRam=false;cancelAutoRam();
+    toast('Another client changed this RAM page; reconcile verified local edits before burning',true);render();return;
+  }
+  const width=TYPES[entry.field.type];if(!width||len%width)return;
+  const next=desired.slice();let conflicts=0;
+  for(let at=0;at<len;at+=width){
+    const end=at+width,old=base.slice(at,end),live=bytes.slice(at,end),wanted=desired.slice(at,end);
+    if(hex(old)!==hex(live)){
+      if(hex(old)!==hex(wanted)&&hex(live)!==hex(wanted))conflicts++;
+      next.set(live,at); // ECU authority for changed cells; retain disjoint pending cells.
+    }
+  }
+  entry.original=bytes.slice();entry.current=next;
+  // Old pre-write recovery metadata cannot authorize a newly rebased edit.
+  S.savedBackups.delete(S.ecuSignature+':'+entry.field.page);S.backups.delete(entry.field.page);
+  S.undo=[];S.redo=[];resetSettingPreviews();render();
+  toast(conflicts?'Peer calibration won overlapping pending edits; disjoint edits retained':'ECU RAM changed on another client; view refreshed',!!conflicts);
  }catch{}finally{peerViewBusy=false}
 }
 setInterval(pollPeerView,400);
@@ -464,7 +500,7 @@ function iniCommandPanel(){
  if(!S.rawIni)return '<div class="panel"><h2>INI command inventory</h2><p class="tiny">Load an ECU definition to inspect commands.</p></div>';
  const rows=all.map(x=>{const r=x.resolution,shape=r.ok?`${r.count} step${r.count===1?'':'s'}${x.conditional?' · conditional':''}`:r.reason;
  const label=x.buttons[0]?.label||x.name;
- return `<div class="data-row"><div><strong>${escapeHTML(label)}</strong><p class="tiny">${escapeHTML(x.name)} · ${escapeHTML(shape)} · ${x.buttons.length?'Button':'No button'}</p></div><button class="btn ghost" data-ini-command-inspect="${escapeHTML(x.name)}">Inspect</button>${x.readChainCandidate?`<button class="btn ghost" data-ini-command-read="${escapeHTML(x.name)}">Run verified read</button>`:''}${x.buttons.length&&x.buttons.every(b=>!b.conditional)&&x.resolution.ok&&!x.conditional&&!x.readChainCandidate&&x.name!=='cmd_test_cancel'&&!/stim/i.test(x.name)?`<button class="btn primary" data-ini-command-guarded="${escapeHTML(x.name)}">Check &amp; run</button>`:''}</div>`;}).join('');
+ return `<div class="data-row"><div><strong>${escapeHTML(label)}</strong><p class="tiny">${escapeHTML(x.name)} · ${escapeHTML(shape)} · ${x.buttons.length?'Button':'No button'}</p></div><button class="btn ghost" data-ini-command-inspect="${escapeHTML(x.name)}">Inspect</button>${['cmd_mount_pc','cmd_mount_ecu','cmd_unmount','cmd_toothlogger_shot'].includes(x.name)&&x.buttons.length?`<button class="btn primary" data-ini-storage="${escapeHTML(x.name)}">Run SD command</button>`:''}${x.readChainCandidate?`<button class="btn ghost" data-ini-command-read="${escapeHTML(x.name)}">Run verified read</button>`:''}${x.buttons.length&&x.buttons.every(b=>!b.conditional)&&x.resolution.ok&&!x.conditional&&!x.readChainCandidate&&!['cmd_mount_pc','cmd_mount_ecu','cmd_unmount','cmd_toothlogger_shot'].includes(x.name)&&x.name!=='cmd_test_cancel'&&!/stim/i.test(x.name)?`<button class="btn primary" data-ini-command-guarded="${escapeHTML(x.name)}">Check &amp; run</button>`:''}</div>`;}).join('');
  return `<div class="section-label">ECU COMMANDS · INI-DRIVEN</div><section class="panel"><h2>Controller command inventory</h2><p class="tiny">${declared} declared names · ${shown.length} distinct button commands · ${c.buttons.length} button references. Unconditional command chains can be submitted for verified read execution. BrickOS resolves the matching INI and accepts only supported read operations; supported unconditional sensor and output-test commands use slide confirmation and their existing guarded routes. Unsupported commands remain inspection-only.</p><details><summary>Show all INI commands</summary>${rows}</details><p id="ini-command-result" class="tiny" role="status" aria-live="polite"></p></section>`;
 }
 // R47: explicit browser confirmation for existing guarded routes only.
@@ -519,6 +555,21 @@ async function runGuardedIniCommand(name){
 }
 // Report every command action even when navigation/rerender removes its inline result.
 function reportIniCommand(message,isError=false){const node=$('#ini-command-result');if(node)node.textContent=message;toast(message,isError);}
+async function runIniStorage(name){
+ if(guardedUiBusy||S.working||!connected()||!safeSignature())return;
+ const signature=S.ecuSignature,revision=S.iniRevision;
+ const same=()=>connected()&&safeSignature()&&S.ecuSignature===signature&&S.iniRevision===revision&&!S.working;
+ guardedUiBusy=true;
+ try{
+  const status=await api('/api/status'),info=await api('/api/ts/inspect?name='+encodeURIComponent(name));
+  const route=info.execution_route;
+  if(!same()||status.ecu_signature!==signature||status.ini_sha256!==revision||!Number.isSafeInteger(status.usb_disconnects)||!['GUARDED_STORAGE_MODE','GUARDED_DTC_SHOT'].includes(route))throw Error('Matching ECU and reviewed SD route required');
+  if(!confirm((info.label||name)+'? SD ownership changes may stop ECU logging. Use an isolated stopped fixture.'))return;
+  if(!same())throw Error('ECU session changed');
+  const reply=await api(route==='GUARDED_DTC_SHOT'?'/api/ts/dtc-shot':'/api/ts/sd-mode',{name,signature,revision,usb_epoch:status.usb_disconnects});
+  reportIniCommand(reply.value||'DTC capture acknowledged; check ECU SD report');
+ }catch(e){reportIniCommand(e.message,true);}finally{guardedUiBusy=false;}
+}
 async function inspectIniCommand(name){
  const entry=currentCommandCatalog().byName.get(name);if(!entry){reportIniCommand('Command not found: '+name,true);return;}
  const revision=S.iniRevision,signature=S.ecuSignature;
@@ -606,6 +657,13 @@ function offlineIniAuditReport(a){if(!a)return '<p class="tiny">No offline defin
 function system(){const z=S.status;return pageHeader('06','Connection & diagnostics','ESP32-S3 firmware configuration and rusEFI connectivity',button('ping','Run ECU query','primary')+button('ecu-version','Firmware version','ghost')+button('ecu-errors','Check ECU errors','ghost')+button('load-ini','Import generated .ini','ghost'))+statusMessage()+`<div id="system-health">${systemHealth()}</div>`+iniCommandPanel()+offlineIniAuditPanel()+
  `<div class="grid g2"><div class="panel"><div class="panel-header"><h2>ESP32 native USB tuner</h2><span class="pill ${z?'green':'orange'}">${z?'READY':'NOT READY'}</span></div>${dataRow('Transport',z?.transport||'Unavailable')}${dataRow('USB host',z?.usb_device_ready?'ECU USB CONNECTED':'WAITING FOR ECU USB')}${dataRow('Protocol','Native rusEFI TunerStudio over USB')}${dataRow('USB gateway',z?.usb_gateway||'—')}${dataRow('ECU session',z?.usb_device_ready?'USB AVAILABLE':'WAITING FOR USB')}${dataRow('Last transport error',z?.last_error||'—')}${dataRow('Storage',z?.storage||'—')}${dataRow('Firmware version',S.firmwareVersion||'Not requested')}${dataRow('Configuration errors',S.ecuErrorMessage||'Not checked')}</div>
  <div class="panel"><div class="panel-header"><h2>ECU definition</h2><span class="pill ${hasDef()?'green':'orange'}">${hasDef()?'LOADED':'MISSING'}</span></div>${dataRow('Connected ECU signature',S.ecuSignature||'—')}${dataRow('INI status',S.iniResolveState)}${dataRow('ECU SD INI import',S.status?.ecu_sd_ini_state||'Waiting for USB storage')}${dataRow('SD access attempts',String(S.status?.ecu_sd_ini_attempts??0))}${dataRow('Verified SD imports',String(S.status?.ecu_sd_ini_imports??0))}${dataRow('.ini expected signature',S.definition?.signature||'—')}${dataRow('Signature match',safeSignature()?'YES':'NO',safeSignature()?'good-text':'bad-text')}${dataRow('Calibration definitions',S.definition?.cal.length??0)}${dataRow('Output channel definitions',S.definition?.channels.length??0)}${dataRow('Write commands',z?.write_compiled?'ENABLED':z?'DISABLED BY INSTALLED ESP32 FIRMWARE':'ESP32 STATUS UNKNOWN')}${dataRow('Write authorization',z?.write_mode||'UNKNOWN')}${dataRow('Write runtime arm',z?.write_armed?'ACTIVE DURING WRITE':'Automatic (only during Burn)')}${dataRow('BrickOS firmware',z?.brick_os_build||'Older/unknown ESP32 firmware')}${button('disarm','Disarm writes','danger')}</div></div>
+ <div class="section-label">DIRECT TUNERSTUDIO · TCP PORT 2000</div>
+ <div class="panel"><h2>Native TunerStudio</h2>
+ <p class="tiny">Connect TunerStudio directly to 192.168.4.1:2000. No browser preparation or helper is needed. TunerStudio manages its own tune files; the adapter checks the active INI, stopped isolated fixture and calibration readback automatically. Read from controller after another client changes calibration.</p>
+ ${dataRow('Native TCP',z?.ts_native_supported?'SUPPORTED':'UPDATE REQUIRED')}
+ ${dataRow('TunerStudio connection',z?.ts_observer_connected?'CONNECTED':'WAITING')}
+ ${dataRow('Calibration owner',z?.cal_writer||'none')}
+ ${dataRow('Last calibration writer',z?.cal_last_writer||'none')}</div>
  <div class="section-label">ECU DEFINITION MANAGER · INTERNAL SPIFFS</div>
  <div class="panel"><div class="panel-header"><h2>Saved rusEFI definition</h2><span class="pill ${z?.ini_cached?'green':'orange'}">${z?.ini_cached?((z.ini_size/1024).toFixed(0)+' KB CACHED'):'NOT CACHED'}</span></div>
  <p class="tiny">Automatically imported from the ECU SD card over USB MSC LUN1 when available, saved on ESP32 SPIFFS, then cached on this phone for faster repeat loads. SHA-256 detects updates; live ECU signature checking remains required. Manual upload is a fallback.</p>
@@ -684,7 +742,7 @@ async function api(path,body=null,method='POST'){
  if(controller)opts.signal=controller.signal;
  try{
   const res=await fetch(path,opts);let obj=null;try{obj=await res.json()}catch{}
-  if(!res.ok||obj?.ok===false)throw Error(obj?.error||`HTTP ${res.status}`);
+  if(!res.ok||obj?.ok===false){const e=Error(obj?.error||`HTTP ${res.status}`);e.httpStatus=res.status;throw e;}
   return obj;
  }catch(e){if(controller&&e.name==='AbortError')throw Error('INI metadata network timeout');throw e;}
  finally{if(timer!==null)clearTimeout(timer)}
@@ -695,7 +753,7 @@ async function ts(cmd,args='',timeout_ms=2500,bench=false){
  const idempotent=cmd==='R'||cmd==='O';
  for(let attempt=0;;attempt++){
   try{
-   const data=await api('/api/ts',{cmd,args,timeout_ms,...(['B','C'].includes(cmd)?{signature:S.ecuSignature,...(bench&&cmd==='C'?{bench_ram_write:true}:{})}:{})});
+   const data=await api('/api/ts',{cmd,args,timeout_ms,...(['B','C'].includes(cmd)?{signature:S.ecuSignature,...browserWriterContext,...(bench&&cmd==='C'?{bench_ram_write:true}:{})}:{})});
    if(data.status!==0 && !(cmd==='B'&&data.status===4))throw Error('ECU rejected command '+cmd+' (status '+data.status+')');
    return unhex(data.hex||'');
   }catch(e){
@@ -1093,9 +1151,9 @@ async function applyRam(auto=false){
  if(!plan.length)return toast('No unapplied RAM edits');
  S.working=true;syncBurnDock();let armed=false,sent=false,phase='checking RAM capability';
  try{
-  const runtime=await api('/api/status');S.status=runtime;
+  const runtime=await waitForWriter();S.status=runtime;
   if(!runtime.write_compiled||!runtime.write_access_ready||runtime.client_backup_protocol!=='page-json-v1'||runtime.ecu_signature!==S.ecuSignature||!runtime.ecu_session_connected||runtime.ini_sha256!==S.iniRevision)throw Error('Verified matching ECU, INI and client backup protocol required');
-  if(runtime.write_armed)throw Error('Another calibration authorization is active; finish that session first');
+  if(runtime.write_armed)throw Error('Another calibration authorization is active; edit retained');
   // Only the existing isolated mode can authorize C at nonzero RPM. No B here.
   const bench=runtime.bench_ram_supported===true&&runtime.bench_ram_isolated===true;
   if(auto&&!bench)throw Error("Automatic RAM requires the existing GPIO8-isolated bench authorization");
@@ -1104,10 +1162,10 @@ async function applyRam(auto=false){
   for(const pg of pages){phase=`saving verified backup page ${pg}`;if(!S.ramPages.has(pg))await storeBackup(pg);else await requireSavedBackup(pg);}
   for(const c of plan){phase=`checking RAM page ${c.page} at ${c.offset}`;if(hex(await readBytes(c.page,c.offset,c.original.length))!==hex(c.original))throw Error('ECU RAM changed on another device; reload and reconcile');}
   phase='authorizing RAM';
-  const latest=await api('/api/status');if(latest.write_armed||latest.ecu_signature!==S.ecuSignature||latest.ini_sha256!==S.iniRevision||!latest.ecu_session_connected)throw Error('Calibration session changed; no write sent');
+  const latest=await api('/api/status');if(latest.write_armed||latest.ts_pc_writer_waiting||latest.cal_revision!==runtime.cal_revision||latest.boot_counter!==runtime.boot_counter||latest.usb_disconnects!==runtime.usb_disconnects||latest.ecu_signature!==S.ecuSignature||latest.ini_sha256!==S.iniRevision||!latest.ecu_session_connected)throw Error('Calibration changed during preparation; no write sent, revalidate edits');
   if(bench&&latest.bench_ram_isolated!==true)throw Error('GPIO8 isolation is no longer confirmed');
   if(!bench)await freshStoppedRpm();
-  const receipt=await api('/api/arm',{confirm:bench?'ISOLATED_BENCH_RAM_GPIO8':'BENCH_ONLY_ENGINE_STOPPED_BACKUP_SAVED',signature:S.ecuSignature});
+  const receipt=await armBrowser(bench,latest);
   armed=true;if(receipt.write_authorization!==(bench?'ISOLATED_BENCH_RAM':'STOPPED_RPM'))throw Error('Unexpected authorization response');
   for(const c of plan){
    if(!bench)await freshStoppedRpm();
@@ -1120,7 +1178,7 @@ async function applyRam(auto=false){
   }
   S.autoRam=true;S.lastWriteError='';S.lastWritePhase='';toast('ECU RAM readback verified · flash not saved');
  }catch(e){S.autoRam=false;if(sent)S.ramUncertain=true;S.lastWritePhase=phase;S.lastWriteError=e.message+(sent?'; outcome may be uncertain — reconcile before continuing':'; no RAM write sent');toast(S.lastWriteError,true);}
- finally{if(armed)try{await api('/api/disarm',{})}catch{}S.working=false;await getStatus();render()}
+ finally{if(armed||browserWriterToken)try{await releaseBrowser()}catch{}S.working=false;await getStatus();render()}
 }
 async function applyChanges(all=false){
  cancelAutoRam();S.autoRam=false;
@@ -1133,7 +1191,7 @@ async function applyChanges(all=false){
  // Query the live ESP32 firmware at the moment of applying edits. An old build
  // cannot be unlocked merely by changing the browser page or unpacking a ZIP.
  let runtime;
- try{runtime=await api('/api/status'); S.status=runtime}
+ try{runtime=await waitForWriter(); S.status=runtime}
  catch(e){return toast('Cannot verify ESP32 firmware write capability: '+e.message,true)}
  if(runtime.write_armed)return toast('Another calibration authorization is active; finish that session first',true);
  if(!runtime.write_compiled||!runtime.write_access_ready){
@@ -1171,8 +1229,8 @@ async function applyChanges(all=false){
   }
   // Automatically arm a short-lived session only AFTER backup and conflict checks.
   phase='authorizing write session';burnStep(3,'Writing calibration','Authorizing this stopped-engine session and preparing ECU writes.');
-  const armStatus=await api('/api/status');if(armStatus.write_armed||armStatus.ecu_signature!==S.ecuSignature)throw Error('Calibration session changed; no write sent');
-  await api('/api/arm',{confirm:'BENCH_ONLY_ENGINE_STOPPED_BACKUP_SAVED',signature:S.ecuSignature});armed=true;
+  const armStatus=await api('/api/status');if(armStatus.write_armed||armStatus.ts_pc_writer_waiting||armStatus.cal_revision!==runtime.cal_revision||armStatus.boot_counter!==runtime.boot_counter||armStatus.usb_disconnects!==runtime.usb_disconnects||armStatus.ecu_signature!==S.ecuSignature)throw Error('Calibration changed during preparation; no write sent');
+  await armBrowser(false,armStatus);armed=true;
   for(const pg of pages){
     activePage=pg;
     phase=`checking stopped RPM before writing page ${pg}`;
@@ -1214,7 +1272,7 @@ async function applyChanges(all=false){
    S.lastWriteError=(interrupted?'ESP32 browser connection interrupted: ':'')+ex.message+'. '+disposition;
    endBurn(false,'Stopped at '+phase+': '+S.lastWriteError);toast('Burn stopped at '+phase+': '+S.lastWriteError,true);
  }
- finally{if(armed)try{await api('/api/disarm',{})}catch{}S.working=false;await getStatus();render()}
+ finally{if(armed||browserWriterToken)try{await releaseBrowser()}catch{}S.working=false;await getStatus();render()}
 }
 function discardPage(){const pg=S.editor?.field.page;if(!pg)return;
  if(S.ramUncertain)return toast('Reconcile unknown ECU RAM before discarding',true);
@@ -1334,7 +1392,7 @@ case 'reset-gauges':S.gaugeSlots=defaultGauges();S.gaugeEdit=null;savePrefs();re
  case 'wifi-confirm':
    await api('/api/wifi/confirm',{});
    await getStatus();render();toast('New Wi-Fi settings saved permanently');break;
- case 'disarm':await api('/api/disarm',{});toast('Writes disarmed');await getStatus();render();break;
+ case 'disarm':await releaseBrowser();toast('Browser writes disarmed');await getStatus();render();break;
  case 'reload-logs':await reloadLogs();break;
 
  case 'export-csv':exportCsv();break;
@@ -1359,6 +1417,7 @@ document.addEventListener('click',async evt=>{
  }
  const guarded=evt.target.closest('[data-ini-command-guarded]');if(guarded){await runGuardedIniCommand(guarded.dataset.iniCommandGuarded);return;}
  const query=evt.target.closest('[data-ini-command-read]');if(query){await readNamedIniQuery(query.dataset.iniCommandRead);return;}
+ const storageCommand=evt.target.closest('[data-ini-storage]');if(storageCommand){await runIniStorage(storageCommand.dataset.iniStorage);return;}
  const iniCommand=evt.target.closest('[data-ini-command-inspect]');if(iniCommand){await inspectIniCommand(iniCommand.dataset.iniCommandInspect);return;}
  if(evt.target.id==='command-backdrop'){S.commandOpen=false;render();return}
  const cmdRoute=evt.target.closest('[data-command-route]');if(cmdRoute){navTo(cmdRoute.dataset.commandRoute);return}

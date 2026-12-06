@@ -25,3 +25,7 @@ The December 3, 2026 R87 3DS and v58 DSi source snapshots are not the published 
 The DSi station uses a separate pinned melonDS browser runtime. It is an offline native-executable boot test, not the 3DS guest's ECU simulator. The uploaded physical-console NDS may need DLDI/SD assets and DSi firmware, and may not boot in DS mode; do not advertise a working DSi simulation before the native offline guest and ECU adapter have been tested. Physical-console 3DSX releases must not overwrite the offline-only 3DS guest.
 
 The DSi station now shares the main Playground viewport. The original DSi URL redirects to `?station=dsi`. Its shell uses two native 256×192 canvases, physical button positioning, touchscreen coordinates and the same keyboard conventions as 3DS. The pinned NDS is automatically fetched and SHA-256 checked; a missing or incorrect file stops boot rather than showing a ROM picker. The exact developer NDS still needs publication to `downloads/handhelds/`. The current ROM is a physical-console build, not a verified offline ECU simulation guest.
+
+## December 6, 2026 synchronization
+
+The browser preview incorporates R87 browser-source changes while retaining the public shared-engine hooks and isolated transport. The 3DS guest remains R61 (independent manifest). The published DSi NDS remains the boot-tested binary; its source revision is not inferred from later source packages. New native guests require compiled offline builds and boot tests before publication.

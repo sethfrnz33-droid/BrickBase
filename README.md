@@ -248,3 +248,12 @@ Production routes are live-only. Retired test checkout and dashboard paths retur
 See [checkout operations](checkout/README.md). Keep LIVE_CHECKOUT_ENABLED=false until the seller has approved actual live payment activation, legal disclosures, tax eligibility, shipping rates, restricted live Stripe credentials, signed live webhook and edge rate limiting. Canadian shipping is fixed at CAD $20 for BrickOS and CAD $25 for Big Brick. International destinations in LIVE_ALLOWED_COUNTRIES use current Canada Post tracked rates without purchased extra coverage, recalculated server-side before checkout. Verify packed dimensions, weight, destination availability, rate limits on quote and session routes, and return address before enabling payments. Unsupported destinations require individual quotes. Cancellations before dispatch receive a full refund under the published terms. Support: brickecu@gmail.com.
 
 Google credentials remain encrypted in Worker secrets. Use the send-only Gmail permission and production OAuth authorization. Actual live order processing and delivery require end-to-end verification; no launch checks are waived by this cleanup.
+
+## BrickOS development and Playground status — December 6, 2026
+
+- Browser Playground: R87 review-source synchronization, preserving the shared synthetic engine and offline-only transport.
+- Nintendo 3DS: R61 offline guest; newer development source is not the published executable.
+- Nintendo DSi: earlier boot-tested NDS available; ECU simulation and current source parity remain unverified.
+- Subsequent R88/v59 and R89 review work is development-stage, not a production release.
+
+See [release status](docs/brick-tuner-suite.html#release-status), [adapter manual](docs/brickos.html), [downloads](docs/brickos-downloads.html) and [Playground](playground/).
