@@ -7,6 +7,7 @@ import {buildBrowserApp,buildBrowserHtml} from '../playground/build-preview.mjs'
 const source=resolve(process.argv[2]||'../BrickOS');
 const revision=execFileSync('git',['-C',source,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const manifest=JSON.parse(await readFile('playground/source.json','utf8'));
+delete manifest.iniIdentityReview;
 manifest.sourceCommit=revision;manifest.release=execFileSync('git',['-C',source,'log','-1','--format=%s'],{encoding:'utf8'}).trim().slice(0,120);
 const web=resolve(source,'firmware/BrickOS/web');
 await mkdir('playground/browser',{recursive:true});await mkdir('playground/art',{recursive:true});

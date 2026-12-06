@@ -40,8 +40,16 @@ export function mathValue(input,macros={}) {
   function add(){let v=multiply();for(;;){space();let op=expr[pos];if(op!=='+'&&op!=='-')break;pos++;let b=multiply();v=op==='+'?v+b:v-b;}return v}
   try{const n=add();space();return pos===expr.length&&Number.isFinite(n)?n:null}catch{return null}
 }
+// Identity parity with BrickOS ini-compatibility-r7-review (397c2eac, 207ee74).
+// Quoted content is exact: do not trim a firmware signature's interior spaces.
+function exactIniIdentity(records){
+ const declarations=records.filter(r=>['tunerstudio','megatune'].includes(r.section.toLowerCase())&&r.key.toLowerCase()==='signature');
+ const values=declarations.map(r=>{const value=r.value.trim(),quote=value[0];if(quote==='"'||quote==="'"){const end=value.lastIndexOf(quote);return end>0?value.slice(1,end):null;}return value;});
+ const signatures=[...new Set(values)],valid=signatures.length===1&&typeof signatures[0]==='string'&&signatures[0].length>0;
+ return {signature:valid?signatures[0]:'',valid,signatures,sections:declarations.map(r=>r.section),reason:valid?'':!declarations.length?'Missing ECU signature':signatures.length>1?'Conflicting ECU signatures':'Invalid or empty ECU signature'};
+}
 export function parseIni(text) {
-  let section='',page=1;const macros={},constantLines=[],channelLines=[],tables=[],rawSections={};
+  let section='',page=1;const macros={},constantLines=[],channelLines=[],tables=[],rawSections={},identityRecords=[];
   const lines=String(text).replace(/\r/g,'').split('\n');
   for(const original of lines){let line=stripComment(original);if(!line)continue;
     if(/^#define\s+/i.test(line)){
@@ -50,6 +58,7 @@ export function parseIni(text) {
     const sec=line.match(/^\[([^\]]+)\]/);if(sec){section=sec[1].trim().toLowerCase();continue}
     const eq=line.indexOf('=');if(eq<1)continue;
     const name=line.slice(0,eq).trim(),value=line.slice(eq+1).trim();
+    if(['tunerstudio','megatune'].includes(section)&&name.toLowerCase()==='signature')identityRecords.push({section,key:name,value});
     if(!rawSections[section])rawSections[section]={};
     if(rawSections[section][name]===undefined)rawSections[section][name]=value;
     if(section==='constants' && name.toLowerCase()==='page') {const n=mathValue(value,macros);if(n>0)page=n;continue}
@@ -97,14 +106,14 @@ export function parseIni(text) {
   }
   const cal=constantLines.map(x=>parseField(x,'cal')).filter(Boolean);
   const out=channelLines.map(x=>parseField(x,'output')).filter(Boolean);
-  const signature=clean((rawSections.tunerstudio||{}).signature||(rawSections.megatune||{}).signature||'');
+  const identity=exactIniIdentity(identityRecords),signature=identity.signature;
   return {signature,cal,channels:out,macros,pageSizes:sizes,pageIdentifiers:ids,
     pageBurnable:splitArgs(constants.burnCommand||'').map(x=>/^B%2i$/i.test(clean(x))),
     pageWritable:splitArgs(constants.pageChunkWrite||'').map(x=>/^C%2i%2o%2c%v$/i.test(clean(x))),
     blockingFactor:mathValue(constants.blockingFactor,macros),
     outputSize:mathValue(channels.ochBlockSize,macros),
     endianness:/big/i.test(constants.endianness||'')?'big':'little',tables,
-    warnings:[...(signature?[]:['No ECU signature declared']),...(out.length?[]:['No output channels parsed']),...(cal.length?[]:['No calibration fields parsed'])]};
+    warnings:[...(signature?[]:[identity.reason]),...(out.length?[]:['No output channels parsed']),...(cal.length?[]:['No calibration fields parsed'])]};
 }
 export function hex(bytes){return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')}
 export function unhex(str){if(!/^(?:[0-9a-f]{2})*$/i.test(str||''))throw Error('Invalid hex');return Uint8Array.from(str.match(/../g)||[],v=>parseInt(v,16))}
@@ -399,8 +408,8 @@ export function inspectIniProtocol(text) {
   }
   syntaxErrors+=branches.length;
   const uniqueValues=key=>[...new Set((metadata[key]||[]).map(v=>v.value))];
-  const signatures=[...new Set(uniqueValues('signature').map(v=>v.replace(/^"|"$/g,'')))];
-  const sig=signatures.length===1?signatures[0]:'';
+  const identity=exactIniIdentity((metadata.signature||[]).map(r=>({...r,key:'signature'})));
+  const signatures=identity.signatures,sig=identity.signature;
   const family=/\bFOME\b/i.test(sig)?'FOME':/rusEFI/i.test(sig)?'rusEFI':/speeduino/i.test(sig)?'Speeduino':/MS3|MegaSquirt.?3/i.test(sig)?'MegaSquirt MS3':/MS2|MicroSquirt|MegaSquirt.?2/i.test(sig)?'MegaSquirt MS2/MicroSquirt':'Unknown';
   const one=key=>uniqueValues(key).length===1?uniqueValues(key)[0]:null;
   const pageSizes=one('pagesize')?splitArgs(one('pagesize')).map(v=>mathValue(v)):[];
@@ -616,8 +625,8 @@ export function buildTsDefinition(text,projectOptions={}){
   if(seen.has(k))duplicates.push({name:f.key,lines:[seen.get(k),f.line]});else seen.set(k,f.line);
  }
  function one(section,key){const a=byKey.get(section+':'+key)||[];if(a.length>1)issues.push({line:a[1].line,message:'Repeated active '+key});return a.length===1?a[0].value:null;}
- const signatureRaw=one('tunerstudio','signature')??one('megatune','signature');
- const signature=signatureRaw===null?'':tsQuoted(signatureRaw);
+ const identity=exactIniIdentity(selected.records),signature=identity.signature;
+ if(!identity.valid)issues.push({line:0,message:identity.reason});
  const sizes=one('constants','pagesize'),identifiers=one('constants','pageidentifier');
  const pageSizes=sizes?splitArgs(sizes).map(x=>mathValue(x,macros)):[];
  const pageIdentifiers=identifiers?splitArgs(identifiers).map(tsPageToken):[];
@@ -637,7 +646,7 @@ export function buildTsDefinition(text,projectOptions={}){
   commands:sections.get('controllercommands')?.length||0,gauges:sections.get('gaugeconfigurations')?.filter(r=>r.key.toLowerCase()!=='gaugecategory').length||0,
   datalogEntries:count('datalog','entry'),portEditors:sections.get('porteditor')?.length||0
  };
- const protocol={signature,iniSpecVersion:one('tunerstudio','inispecversion'),endianness:one('constants','endianness'),
+ const protocol={signature,identity,iniSpecVersion:one('tunerstudio','inispecversion'),endianness:one('constants','endianness'),
   declaredPages,pageSizes,pageIdentifiers,outputSize,queryCommand:one('megatune','querycommand'),outputCommand:one('outputchannels','ochgetcommand'),
   pageRead:one('constants','pagereadcommand'),pageWrite:one('constants','pagechunkwrite'),burn:one('constants','burncommand')};
  return {selected,sections,fields,calculated,pcVariables,featureCounts,protocol,duplicates,bounds,issues,offlineOnly:true,liveCompatible:false};

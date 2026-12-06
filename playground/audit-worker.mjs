@@ -4,6 +4,7 @@ export function analyzeDefinition({raw,flags={},fixture=null,demo=false,msq=null
  const def=buildTsDefinition(raw,flags),summary=summarizeTsDefinition(raw,flags),expr=auditTsExpressions(raw,flags),legacy=parseIni(raw);
  const size=def.protocol.outputSize;let replay=null,calibration=null,msqReport=null,msqFixture=null,error='',mode='Synthetic zero-byte sample';
  try{
+  if(!def.protocol.identity.valid)throw Error(def.protocol.identity.reason);
   if(msq){
    const imported=encodeMsq(raw,flags,msq);msqReport={name:msq.name,imported:imported.imported,total:imported.total,values:imported.values,errors:imported.errors,missing:imported.missing};
    let output=null;if(fixture){const c=parseTsReplayFixture(fixture);if(c.signature!==def.protocol.signature)throw Error('Capture signature differs from INI');output=c.output;}

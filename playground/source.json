@@ -27,5 +27,14 @@
       "sha": "d7589e739fd20a27b707a185375356ab327f7a66"
     }
   },
-  "nativeEmulatorCommit": "4e7b35f99338ca0f5be579e2819ca40c32b8d70b"
+  "nativeEmulatorCommit": "4e7b35f99338ca0f5be579e2819ca40c32b8d70b",
+  "iniIdentityReview": {
+    "release": "R7",
+    "sourceCommit": "207ee74a8aeba0226b2ec990b17610c092f00301",
+    "implementationCommit": "397c2eac0bb5407ff2576cfee3e3dd0b2e2a2081",
+    "sourcePath": "apps/dsi/source/tuner.c",
+    "baseBrowserCoreBlob": "bc1a1358189923aed6bd29e136720e6b81e14f47",
+    "websiteCoreBlob": "2b3bf118fa28c70cd02e3c141b926e8fb112f5d8",
+    "scope": "Browser adaptation of signature identity handling only; R87 decoding retained."
+  }
 }
