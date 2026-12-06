@@ -13,7 +13,7 @@ const find=name=>document.querySelector('[data-tour="'+name+'"]');
 function chooseTarget(){
  const name=steps[step][0];
  if(name==='compatibility-stats'){
-  const stats=find(name);return stats?.children.length&&stats.getBoundingClientRect().height>0?stats:find('compatibility-heading');
+  return find('compatibility-overview');
  }
  return find(name);
 }
@@ -58,6 +58,6 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!card.hidden&&!docu
 window.addEventListener('scroll',schedule,{passive:true,capture:true});window.addEventListener('resize',schedule);window.visualViewport?.addEventListener('resize',schedule);window.visualViewport?.addEventListener('scroll',schedule);
 const observer=new ResizeObserver(schedule);observer.observe($('main'));observer.observe(card);observer.observe($('stats'));
 document.addEventListener('brick-view-mode',schedule);
-$('report-jump').addEventListener('click',()=>{const details=$('report').querySelector('details');if(details)details.open=true;});
+$('report-jump').addEventListener('click',()=>{// Full report is always expanded; individual diagnostics may be opened by the visitor.});
 let seen=false;try{seen=localStorage.getItem(key)==='1'}catch{}
 if(!seen&&!new URLSearchParams(location.search).has('manual'))open();

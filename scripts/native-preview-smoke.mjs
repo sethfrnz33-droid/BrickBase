@@ -53,7 +53,7 @@ try{
   await rootPage.setViewportSize(viewport);
   await rootPage.locator('#tour-open').click();
   for(const name of ['stations','engine-build','drive-profile','engine-presets','project-files','included-project','compatibility-stats']){
-   await rootPage.waitForFunction(n=>document.querySelector('.tour-highlight')?.dataset.tour===n||n==='compatibility-stats'&&document.querySelector('.tour-highlight')?.dataset.tour==='compatibility-heading',name);
+   await rootPage.waitForFunction(n=>document.querySelector('.tour-highlight')?.dataset.tour===n||n==='compatibility-stats'&&document.querySelector('.tour-highlight')?.dataset.tour==='compatibility-overview',name);
    const before=await rootPage.evaluate(()=>({x:scrollX,y:scrollY}));
    await rootPage.locator('[data-tour="'+name+'"]').scrollIntoViewIfNeeded();
    await rootPage.waitForTimeout(120);

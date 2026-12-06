@@ -176,3 +176,20 @@ body.desktop-forced .project-rail .station svg,body.desktop-forced .project-rail
 body.desktop-forced .station-launch{grid-column:2}
 body.desktop-forced .shared-engine{grid-column:3}
 body.kiosk-lab.desktop-forced .lab .station-launch iframe{height:max(650px,calc(100dvh - 200px))}
+
+/* Visible compatibility summary and measured coverage, independent of emulator state. */
+body.kiosk-lab .lab .compat-overview{margin:0 0 10px;padding:12px 15px;border:1px solid #65844c;background:#101d19;border-radius:4px}
+.compat-overview-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.compat-overview-head h2{font-size:1.2rem;margin:3px 0}
+.compat-link{font-weight:750;font-size:.85rem;text-decoration:underline;white-space:nowrap}
+.compat-overview #compat-state{margin:6px 0;font-size:.85rem;overflow-wrap:anywhere}
+.compat-overview #compat-state[data-state=error]{color:#ffd190!important}
+.compat-quick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.compat-quick>div{padding:8px 10px;border:1px solid #344d40;background:#0b1614;border-radius:3px;min-width:0}
+.compat-quick strong{display:block;font:800 clamp(1rem,2vw,1.45rem)/1.25 Arial,sans-serif;color:#b2e975;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.compat-quick small{font-size:.72rem;color:#b5c0ba}
+.compat-disclaimer{font-size:.72rem;margin:6px 0 0}
+.compat-coverage{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.coverage-row{background:#101d19;border:1px solid #344d40;border-radius:3px;padding:10px;min-width:0}
+.coverage-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}.coverage-head span{font-size:.82rem;color:#b2e975;font-variant-numeric:tabular-nums}
+.coverage-row progress{display:block;width:100%;height:10px;margin:9px 0;accent-color:#9ddd35}.coverage-row small{display:block;color:#b5c0ba;font-size:.76rem;line-height:1.4}
+.compat-findings{margin:12px 0;padding:12px;border:1px solid #496450;border-radius:3px}.compat-findings h3{margin:0 0 8px;font-size:1rem}.compat-findings p{font-size:.8rem;overflow-wrap:anywhere}.compat-findings details{margin:5px 0}.compat-findings summary{cursor:pointer;font-size:.84rem}
+@media(max-width:760px){.compat-quick{grid-template-columns:repeat(2,minmax(0,1fr))}.compat-coverage{grid-template-columns:1fr}.compat-overview-head h2{font-size:1rem}.compat-link{font-size:.78rem}}

@@ -27,5 +27,8 @@ test('R7 signature identity parity: six native cases and exact browser decoding'
  ['[MegaTune]\nsignature="one "\n[TunerStudio]\nsignature="one"','']
  ];
  for(const [ini,expected] of cases){const d=buildTsDefinition(ini);assert.equal(d.protocol.signature,expected);assert.equal(d.protocol.identity.valid,!!expected);assert.equal(parseIni(ini).signature,expected);assert.equal(inspectIniProtocol(ini).signature,expected);}
- const conflict=sample.replace('[TunerStudio]','[MegaTune]\nsignature="conflict"\n[TunerStudio]');assert.equal(analyzeDefinition({raw:conflict,demo:true}).replay,null);assert.match(analyzeDefinition({raw:conflict,demo:true}).error,/conflicting/i);
+ const conflict=sample.replace('[MegaTune]','[TunerStudio]\nsignature="conflict"\n[MegaTune]');assert.equal(analyzeDefinition({raw:conflict,demo:true}).replay,null);assert.match(analyzeDefinition({raw:conflict,demo:true}).error,/conflicting/i);
 });
+
+test('full real Proteus INI produces a substantive offline compatibility report',async()=>{const raw=await readFile('playground/demo-project/rusefi_proteus_f7.ini','utf8');const r=analyzeDefinition({raw,demo:true});assert.ok(r.summary.protocol.identity.valid);assert.ok(r.counts.constants>1000);assert.ok(r.counts.directChannels>100);assert.ok(r.replay?.direct>100,JSON.stringify({error:r.error,replay:r.replay}));assert.ok(r.counts.tables>10);});
+test('compatibility summary is above the station and detailed metrics stay visible',async()=>{const html=await readFile('playground/index.html','utf8');assert.ok(html.indexOf('id="compat-quick"')<html.indexOf('class="workspace-scroll"'));assert.match(html,/id="compat-coverage"/);assert.match(html,/id="compat-issues"/);assert.doesNotMatch(html,/<details class="report-fold" open>/);});
