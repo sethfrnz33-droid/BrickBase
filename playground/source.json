@@ -4,7 +4,7 @@
   "release": "R87 browser review",
   "sourceFiles": {
     "app.js": "bfd905db7696d7fdc2e8b4b6d3bc30f94bb5421b",
-    "app.css": "cae734f57adf95311f43bb361e285e623ca69d84",
+    "app.css": "5998e82df9e2629d323c955e5a65e7dc9518b458",
     "core.mjs": "bc1a1358189923aed6bd29e136720e6b81e14f47",
     "ini-fast-cache.mjs": "53601a4015fbd042fa90149c8f9174180bdc8cf2",
     "index.html": "dd38e54e23a69ea1596401a5d967279e8fcc6953"
@@ -38,7 +38,7 @@
     "scope": "Browser adaptation of signature identity handling only; R87 decoding retained."
   },
   "workspaceAppearance": {
-    "sourceCommit": "9b0d57322aac557c9e43acbf5be2dc42f68af682",
+    "sourceCommit": "e05a9fe936346b4939713dc9ec501456fe7236cc",
     "scope": "Shared appearance stylesheet and controller only; existing R87 website parser and isolated transport retained."
   }
 }

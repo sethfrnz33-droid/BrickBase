@@ -411,3 +411,12 @@ body{overflow-x:hidden}
  :root:is([data-workspace-style="ts"],[data-workspace-style="haltech"],[data-workspace-style="link"]) .tune-content{background:transparent;border:0}
 }
 @media(max-width:390px){.workspace-style select{max-width:100px}.topbar .brand small{display:none}.topbar .brand-symbol{display:none}.topbar .chip{padding:4px}.topbar .brand strong{font-size:14px}}
+
+/* Semantic statuses must never adopt the workspace brand accent.
+   Keep the confirmation dialogs in their established high-contrast dark palette. */
+:root[data-workspace-style="ts"],:root[data-workspace-style="link"]{--warn:#8a4b0c;--bad:#a32232;--ui-good:#176b44}
+:root[data-workspace-style="haltech"]{--ui-good:#81e4ad}
+:root:is([data-workspace-style="ts"],[data-workspace-style="haltech"],[data-workspace-style="link"]) .good-text{color:var(--ui-good)}
+:root:is([data-workspace-style="ts"],[data-workspace-style="haltech"],[data-workspace-style="link"]) .chip.good i{background:#4fe0c4}
+:root:is([data-workspace-style="ts"],[data-workspace-style="haltech"],[data-workspace-style="link"]) :is(.burn-overlay,.guarded-command-dialog){color-scheme:dark;--bg:#0b1118;--panel:#142531;--panel2:#182634;--border:#4b7b85;--accent:#4fe0c4;--text:#eefaf6;--muted:#adc5c9;--warn:#f6ba5e;--bad:#ff7776;--ui-strong:#eefaf6;--ui-control:#273b4c;--ui-accent-ink:#092c2b;--ui-radius:5px}
+:root:is([data-workspace-style="ts"],[data-workspace-style="haltech"],[data-workspace-style="link"]) :is(.burn-dialog,.guarded-command-dialog) h2{color:#eefaf6}
