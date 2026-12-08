@@ -39,4 +39,4 @@ jobs:
         with:
           node-version: '22'
       - name: Test checkout shipping rules and safety guards
-        run: node --test scripts/checkout-test.mjs scripts/playground-test.mjs scripts/firmware-license-test.mjs scripts/workspace-appearance-test.mjs
+        run: node --test scripts/checkout-test.mjs scripts/playground-test.mjs scripts/firmware-license-test.mjs scripts/workspace-appearance-test.mjs scripts/customer-account-test.mjs
