@@ -1,0 +1,22 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {DatabaseSync} from "node:sqlite";
+import {reserveFirmwareFlash} from "../checkout/firmware-license.mjs";
+test("authenticated account quota is five, idempotent, independent and fail closed",async()=>{
+ const sqlite=new DatabaseSync(":memory:");
+ sqlite.exec(readFileSync(new URL("../checkout/firmware-license-schema.sql",import.meta.url),"utf8"));
+ const db={prepare(sql){return{bind(...args){return{async run(){sqlite.prepare(sql).run(...args);return{success:true};},async first(){return sqlite.prepare(sql).get(...args)||null;}};}};}};
+ const reserve=(a,g,r="release-1")=>reserveFirmwareFlash(db,a,g,r);
+ assert.deepEqual(await reserve("unpaid","a"),{authorized:false});
+ sqlite.exec("INSERT INTO firmware_entitlement(account_id,paid_session_id) VALUES ('alice','paid-a'),('bob','paid-b')");
+ const attempts=await Promise.all(Array.from({length:12},(_,i)=>reserve("alice","g"+i)));
+ assert.equal(attempts.filter(x=>x.authorized).length,5);
+ assert.equal((await reserve("alice","g0")).remaining,0);
+ assert.equal((await reserve("alice","g0","different-release")).authorized,false);
+ assert.equal((await reserve("bob","g0")).remaining,4);
+ assert.throws(()=>sqlite.exec("INSERT INTO firmware_flash_grant(account_id,grant_id,release_id) VALUES ('alice','extra','release-1')"),/allowance exhausted/);
+ sqlite.exec("UPDATE firmware_entitlement SET active=0 WHERE account_id='alice'");
+ assert.equal((await reserve("alice","g0")).authorized,false);
+ sqlite.close();
+});
