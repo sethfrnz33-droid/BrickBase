@@ -4,7 +4,7 @@
  const fmt=n=>new Intl.NumberFormat("en-CA",{style:"currency",currency:"CAD",currencyDisplay:"code"}).format(n/100);
  const images={brickos:"/assets/brickos-approved.webp",bigbrick:"/assets/big-brick-approved.webp"};
  const node=(tag,text)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
- let products=[{id:"brickos",name:"BrickOS Wireless ECU Tuning Adapter",amount:12900},{id:"bigbrick",name:"Big Brick ECU",amount:84900}],items={},ready=false,availability="Checking checkout availability…",storageError=false;
+ let products=[{id:"brickos",name:"BrickOS Wireless ECU Tuning Adapter",amount:12900}],items={},ready=false,availability="Checking checkout availability…",storageError=false;
  const count=()=>Object.values(items).reduce((n,x)=>n+x,0);
  function save(){try{localStorage.setItem(key,JSON.stringify(items));storageError=false;return true;}catch{storageError=true;return false;}}
  function render(){
@@ -24,6 +24,6 @@
  if(addId&&products.some(p=>p.id===addId)&&count()<10){items[addId]=(items[addId]||0)+1;save();}
  if(current.searchParams.has("add")){current.searchParams.delete("add");history.replaceState(null,"",current.pathname+current.search+current.hash);}
  render();
- try{const embedded=document.body?.dataset?.checkoutOptions;let d;if(embedded){d=JSON.parse(decodeURIComponent(embedded));}else{const response=await fetch("/api/checkout-live/options",{cache:"no-store"});if(!response.ok)throw Error("HTTP "+response.status);d=await response.json();}if(d.test!==false||!Array.isArray(d.products))throw Error("Unexpected checkout response");if(d.products.length)products=d.products;ready=d.available===true;availability=d.missing?.length?"Checkout not ready: "+d.missing.join("; "):"Checkout is not open yet.";render();}catch(err){availability="Checkout availability could not be verified ("+err.message+"). Your cart can still be edited.";render();}
+ try{const embedded=document.body?.dataset?.checkoutOptions;let d;if(embedded){d=JSON.parse(decodeURIComponent(embedded));}else{const response=await fetch("/api/checkout-live/options",{cache:"no-store"});if(!response.ok)throw Error("HTTP "+response.status);d=await response.json();}if(d.test!==false||!Array.isArray(d.products))throw Error("Unexpected checkout response");products=d.products.filter(p=>p.id==="brickos"||d.test===true);for(const id of Object.keys(items))if(!products.some(p=>p.id===id))delete items[id];ready=d.available===true;availability=d.missing?.length?"Checkout not ready: "+d.missing.join("; "):"Checkout is not open yet.";render();}catch(err){availability="Checkout availability could not be verified ("+err.message+"). Your cart can still be edited.";render();}
  checkout.addEventListener("click",e=>{if(!count()||!save())e.preventDefault();});
 })();

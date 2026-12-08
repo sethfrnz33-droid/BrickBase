@@ -18,7 +18,7 @@ const allowedCountries=env=>new Set(typeof env.LIVE_ALLOWED_COUNTRIES==="string"
 const zip5=v=>typeof v==="string"&&/^\d{5}(?:-\d{4})?$/.test(v.trim())?v.trim().slice(0,5):null;
 const serviceNames={"CA.FLAT":"Canada Post flat-rate box","USA.EP":"Expedited Parcel USA","USA.XP":"Xpresspost USA","USA.TP":"Tracked Packet USA","INT.TP":"Tracked Packet International","INT.XP":"Xpresspost International"};
 async function currentQuote(input,env,carrierFetch){
- if(!input||!Object.hasOwn(PRODUCTS,input.product)||!allowedCountries(env).has(input.country))return null;
+ if(!input||!sellable(input.product)||!allowedCountries(env).has(input.country))return null;
  if(input.country==="US"&&!zip5(input.postal))return null;
  const d=await storeShippingQuote({product:input.product,country:input.country,postal:input.country==="US"?zip5(input.postal):""},env,carrierFetch);
  if(d.state!=="prices_received")return null;
@@ -45,14 +45,16 @@ const PRODUCTS = Object.freeze({
   brickos: { name: "BrickOS Wireless ECU Tuning Adapter", amount: 12900, shipping: [2000,2500,4000,5000] },
   bigbrick: { name: "Big Brick ECU", amount: 84900, shipping: [3000,4500,7500,9000] }
 });
-const MAX_CART_UNITS=10;
+// Preserve historical product metadata for existing orders and private sandbox tests.
+ const sellable=id=>Object.hasOwn(PRODUCTS,id)&&(!providerLive||id==="brickos");
+ const MAX_CART_UNITS=10;
 function cartItems(value){
  if(!value||typeof value!=="object"||Array.isArray(value)||Object.keys(value).length===0||Object.keys(value).some(id=>!Object.hasOwn(PRODUCTS,id)||!Number.isSafeInteger(value[id])||value[id]<1||value[id]>MAX_CART_UNITS))return null;
  const items=Object.keys(PRODUCTS).filter(id=>Object.hasOwn(value,id)).map(id=>({id,quantity:value[id]}));
  return items.reduce((n,x)=>n+x.quantity,0)<=MAX_CART_UNITS?items:null;
 }
 async function cartQuote(items,country,postal,env,carrierFetch){
- if(!items||!allowedCountries(env).has(country)||country==="US"&&!zip5(postal))return null;
+ if(!items||items.some(x=>!sellable(x.id))||!allowedCountries(env).has(country)||country==="US"&&!zip5(postal))return null;
  const lines=await Promise.all(items.map(async x=>{
   const q=country==="CA"?{shipping:domesticRates[x.id],service:"CA.FLAT",serviceName:serviceNames["CA.FLAT"]}:await currentQuote({product:x.id,country,postal},env,carrierFetch);
   return q?{id:x.id,quantity:x.quantity,unitAmount:PRODUCTS[x.id].amount,unitShipping:q.shipping,service:q.service,serviceName:q.serviceName}:null;
@@ -61,7 +63,7 @@ async function cartQuote(items,country,postal,env,carrierFetch){
  return {lines,shipping:lines.reduce((n,x)=>n+x.quantity*x.unitShipping,0),service:lines.map(x=>x.id+":"+x.service).join(","),serviceName:country==="CA"?"Canada Post flat-rate boxes": "Canada Post tracked shipping (separate parcels)",postal:country==="US"?zip5(postal):"",estimatedPackaging:true};
 }
 function cartParams(items,country,origin,env,verified){
- if(!live||!items||!verified||!available(env)||!allowedCountries(env).has(country)||!ORIGINS.has(origin))return null;
+ if(!live||!items||items.some(x=>!sellable(x.id))||!verified||!available(env)||!allowedCountries(env).has(country)||!ORIGINS.has(origin))return null;
  const lines=verified.lines,subtotal=lines.reduce((n,x)=>n+x.unitAmount*x.quantity,0);
  const first=lines[0],params=checkoutParams(first.id,country,origin,env,{...verified,shipping:first.unitShipping,service:first.service,serviceName:first.serviceName});
  if(!params)return null;
@@ -106,11 +108,12 @@ function quote(product,country,env={}) {
   return {name:p.name,amount:p.amount,shipping:p.shipping[index],region:REGIONS[index].label};
 }
 function options(env) {
-  return {test:!providerLive,...(live?{available:available(env)}:{}),products:Object.entries(PRODUCTS).filter(()=>!live||allowedCountries(env).size>0).map(([id,p])=>({id,name:p.name,amount:p.amount})),
-    regions:live?[...allowedCountries(env)].sort().map(country=>({label:country,codes:[country],shipping:country==="CA"?domesticRates:{},liveQuote:country!=="CA"})):REGIONS.map((r,index)=>({label:r.label,codes:r.codes,shipping:Object.fromEntries(Object.entries(PRODUCTS).map(([id,p])=>[id,p.shipping[index]]))}))};
+  return {test:!providerLive,...(live?{available:available(env)}:{}),products:Object.entries(PRODUCTS).filter(([id])=>sellable(id)&&(!live||allowedCountries(env).size>0)).map(([id,p])=>({id,name:p.name,amount:p.amount})),
+    regions:live?[...allowedCountries(env)].sort().map(country=>({label:country,codes:[country],shipping:country==="CA"?Object.fromEntries(Object.entries(domesticRates).filter(([id])=>sellable(id))):{},liveQuote:country!=="CA"})):REGIONS.map((r,index)=>({label:r.label,codes:r.codes,shipping:Object.fromEntries(Object.entries(PRODUCTS).map(([id,p])=>[id,p.shipping[index]]))}))};
 }
 const sandboxOptions=env=>({...options(env),build:LIVE_BUILD,missing:Object.entries(launchChecks(env)).filter(([,ok])=>!ok).map(([name])=>({restrictedKey:"STRIPE_SANDBOX_KEY (restricted rk_test_ key)",webhook:"STRIPE_SANDBOX_WEBHOOK_SECRET (whsec_ signing secret)",rateLimitReady:"Cloudflare rate-limit bindings"}[name]||name))});
 function checkoutParams(product,country,origin,env={},verified=null) {
+   if(!sellable(product))return null;
   const q=live&&country!=="CA"&&verified&&Object.hasOwn(PRODUCTS,product)?{name:PRODUCTS[product].name,amount:PRODUCTS[product].amount,shipping:verified.shipping,region:country}:quote(product,country,env);
   if(!q||!ORIGINS.has(origin)||(live&&(!available(env)||!allowedCountries(env).has(country)))) return null;
   const params=new URLSearchParams({
@@ -530,7 +533,7 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
    let input;try{input=await readSmallJson(request);}catch{return json({error:"Invalid request"},400);}
    if(!input||!["country,postal,product","country,items,postal"].includes(Object.keys(input).sort().join(",")))return json({error:"Invalid request fields"},400);
    const items=Object.hasOwn(input,"items")?cartItems(input.items):null;
-   if(Object.hasOwn(input,"items")&&!items)return json({error:"Invalid cart; maximum 10 units."},400);
+   if(Object.hasOwn(input,"items")&&(!items||items.some(x=>!sellable(x.id))))return json({error:"Invalid cart; maximum 10 units."},400);
    const q=items?await cartQuote(items,input.country,input.postal,env,carrierFetch):await currentQuote(input,env,carrierFetch);return q?json({test:!providerLive,...q}):json({error:"No tracked shipping quote available for this destination."},422);
   }
   if(url.pathname!==prefix+"/session") return json({error:"Not found"},404);
@@ -547,7 +550,8 @@ async function handleRequest(request,env,stripeFetch=(url,init)=>globalThis.fetc
   try {input=await readSmallJson(request);} catch {return json({error:"Invalid request"},400);}
   if(!input||Array.isArray(input)||typeof input!=="object")return json({error:"Invalid request fields"},400);
   const isCart=live&&Object.hasOwn(input,"items"),items=isCart?cartItems(input.items):null;
-  const expected=live&&input.country!=="CA"?(isCart?"country,items,postal,requestId,service,shipping":"country,postal,product,requestId,service,shipping"):(isCart?"country,items,requestId":"country,product,requestId");
+  if(isCart?items?.some(x=>!sellable(x.id)):!sellable(input.product))return json({error:"Product unavailable."},400);
+   const expected=live&&input.country!=="CA"?(isCart?"country,items,postal,requestId,service,shipping":"country,postal,product,requestId,service,shipping"):(isCart?"country,items,requestId":"country,product,requestId");
   if(Object.keys(input).sort().join(",")!==expected||isCart&&!items)return json({error:"Invalid request fields or cart (maximum 10 units)"},400);
   if(typeof input.requestId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.requestId)) return json({error:"Invalid request ID"},400);
   let verified=null;
@@ -594,6 +598,9 @@ export async function handleRequest(request,env,stripeFetch,accessFetch,carrierF
 // Production entry point never dispatches to test checkout or test order management.
 export async function productionRequest(request,env,stripeFetch,accessFetch,carrierFetch){
  const url=new URL(request.url),path=url.pathname;
+ // Retired storefront pages remain in source control, not in the public deployment.
+ if(["/ecu.html","/ecu","/products/big-brick.html","/products/big-brick","/docs/big-brick.html","/docs/big-brick","/docs/big-brick-pinout.html","/docs/big-brick-pinout","/docs/engine-setup.html","/docs/engine-setup","/docs/compatibility.html","/docs/compatibility","/docs/downloads.html","/docs/downloads","/docs/software.html","/docs/software","/docs/planning.html","/docs/planning","/docs/research-status.html","/docs/research-status","/docs/visual-library.html","/docs/visual-library","/docs/wiring-examples.html","/docs/wiring-examples"].includes(path.replace(/\/$/,""))&&["GET","HEAD"].includes(request.method))return new Response(null,{status:302,headers:{location:"/products/brickos.html","cache-control":"no-store"}});
+ if(url.origin!==ORDER_ORIGIN&&/^\/assets\/big-brick/i.test(path))return json({error:"Not found"},404);
  if(path==="/api/compatibility/share")return compatibilityShare(request,env);
  if(["/playground/","/playground/index.html","/playground"].includes(path)&&["https://brickecu.com","https://www.brickecu.com"].includes(url.origin)&&["GET","HEAD"].includes(request.method)){
   const asset=await env.ASSETS.fetch(request);if(!asset.ok)return asset;

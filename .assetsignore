@@ -29,3 +29,23 @@
 /checkout-test.css
 
 /playground/native-guest/
+
+# Archived standalone ECU content (restore only when relaunched)
+/ecu.html
+/products/big-brick.html
+/docs/big-brick.html
+/docs/big-brick-pinout.html
+/docs/engine-setup.html
+/docs/compatibility.html
+/docs/downloads.html
+/docs/software.html
+/docs/planning.html
+/docs/research-status.html
+/docs/visual-library.html
+/docs/wiring-examples.html
+/docs/*.md
+/docs/engine-*.js
+/docs/research-status.js
+/docs/assets/
+/assets/mini-brick*
+/assets/wiring/big-brick*
