@@ -19,7 +19,9 @@
     "SANDBOX_ENABLED": "true",
     "LIVE_ALLOWED_COUNTRIES": "CA,US,AT,BE,BG,HR,CY,CZ,DK,EE,FI,FR,DE,GR,HU,IE,IT,LV,LT,LU,MT,NL,PL,PT,RO,SK,SI,ES,SE,GB,IS,LI,NO,CH,AU,NZ,JP,KR,SG,HK,MX,BR,CL,CO,ZA,IN,TH,MY,PH,TW,IL,AE",
     "LIVE_SHIPPING_RATES_VERIFIED": "false",
-    "LIVE_WEBHOOK_VERIFIED": "true"
+    "LIVE_WEBHOOK_VERIFIED": "true",
+    "CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsuYnJpY2tlY3UuY29tJA",
+    "CUSTOMER_ACCOUNTS_ENABLED": "false"
   },
   "durable_objects": {
     "bindings": [
@@ -53,6 +55,13 @@
         "limit": 5,
         "period": 60
       }
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "FIRMWARE_DB",
+      "database_name": "brickos-licenses",
+      "database_id": "629ad990-8787-4d75-b27e-a84504f1fe05"
     }
   ]
 }
