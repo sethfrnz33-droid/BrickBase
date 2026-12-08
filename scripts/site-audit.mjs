@@ -35,6 +35,8 @@ for(const [file,html] of contents){
       catch { fail(file,'invalid linked URL: '+value);continue; }
       if(!target.startsWith(root+path.sep) && target!==root){fail(file,'path leaves repo: '+value);continue;}
       if(archived.has(path.relative(root,target).split(path.sep).join('/'))){fail(file,'link to archived ECU page: '+value);continue;}
+      // Worker-owned canonical account route maps to the actual HTML asset.
+      if(target===path.join(root,'account')&&!fs.existsSync(target))target=path.join(root,'account.html');
       if(!fs.existsSync(target)){fail(file,'missing file: '+value);continue;}
     }
     if(fragment && ids.has(target)){
