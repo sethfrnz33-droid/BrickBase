@@ -1,3 +1,4 @@
+import {customerAccountRequest,customerAccountPage} from "./customer-account.mjs";
 import {canadaPostHealth,storeShippingQuote,domesticRates} from "./canadapost-health.mjs";
 import {gmailConfigured,gmailHealth,notifyShipping,notifyPacking,notifyConfirmation,notifyMerchantOrder,notifyRefundOwner,notifyRefundCustomer,notificationStatus} from "./gmail-notifications.mjs";
 export {ShippingNotification} from "./gmail-notifications.mjs";
@@ -598,6 +599,8 @@ export async function handleRequest(request,env,stripeFetch,accessFetch,carrierF
 // Production entry point never dispatches to test checkout or test order management.
 export async function productionRequest(request,env,stripeFetch,accessFetch,carrierFetch){
  const url=new URL(request.url),path=url.pathname;
+ if(path.startsWith("/api/account/")||path==="/api/account")return customerAccountRequest(request,env);
+ if(["/account","/account/","/account.html"].includes(path))return customerAccountPage(request,env);
  // Retired storefront pages remain in source control, not in the public deployment.
  if(["/ecu.html","/ecu","/products/big-brick.html","/products/big-brick","/docs/big-brick.html","/docs/big-brick","/docs/big-brick-pinout.html","/docs/big-brick-pinout","/docs/engine-setup.html","/docs/engine-setup","/docs/compatibility.html","/docs/compatibility","/docs/downloads.html","/docs/downloads","/docs/software.html","/docs/software","/docs/planning.html","/docs/planning","/docs/research-status.html","/docs/research-status","/docs/visual-library.html","/docs/visual-library","/docs/wiring-examples.html","/docs/wiring-examples"].includes(path.replace(/\/$/,""))&&["GET","HEAD"].includes(request.method))return new Response(null,{status:302,headers:{location:"/products/brickos.html","cache-control":"no-store"}});
  if(url.origin!==ORDER_ORIGIN&&/^\/assets\/big-brick/i.test(path))return json({error:"Not found"},404);
