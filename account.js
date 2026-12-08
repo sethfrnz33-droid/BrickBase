@@ -1,6 +1,6 @@
 (()=>{"use strict";
  const $=id=>document.getElementById(id),status=$("account-status"),auth=$("account-auth"),dash=$("account-dashboard"),user=$("account-user");
- let clerk=null,generation=0,lastIdentity=undefined;
+ let clerk=null,generation=0,lastIdentity=undefined,mountedSignIn=false,mountedUser=false;
  function message(text){status.textContent=text;status.hidden=!text}
  function clearDashboard(){dash.hidden=true;$("flash-count").textContent="—";$("license-status").textContent="Checking";$("license-status").removeAttribute("data-active");for(const i of $("flash-meter").children)i.removeAttribute("data-remaining")}
  function loadScript(src,key){return new Promise((resolve,reject)=>{const s=document.createElement("script");s.src=src;s.crossOrigin="anonymous";if(key)s.setAttribute("data-clerk-publishable-key",key);s.onload=resolve;s.onerror=()=>reject(Error("Authentication service failed to load"));document.head.append(s)})}
@@ -17,16 +17,17 @@
   const identity=clerk.user&&clerk.session?clerk.user.id+":"+clerk.session.id:null;
   if(identity===lastIdentity)return;
   lastIdentity=identity;++generation;clearDashboard();
-  if(identity){auth.hidden=true;clerk.unmountSignIn($("clerk-sign-in"));user.replaceChildren();clerk.mountUserButton(user,{afterSignOutUrl:"/account"});refresh();}
-  else{clerk.unmountUserButton(user);user.replaceChildren();auth.hidden=false;$("clerk-sign-in").replaceChildren();clerk.mountSignIn($("clerk-sign-in"),{routing:"hash",signInFallbackRedirectUrl:"/account",signUpFallbackRedirectUrl:"/account"});message("Sign in or create your Brick ECU account.");}
+  if(identity){auth.hidden=true;if(mountedSignIn){clerk.unmountSignIn($("clerk-sign-in"));mountedSignIn=false;}user.replaceChildren();clerk.mountUserButton(user,{afterSignOutUrl:"/account"});mountedUser=true;refresh();}
+  else{if(mountedUser){clerk.unmountUserButton(user);mountedUser=false;}user.replaceChildren();auth.hidden=false;$("clerk-sign-in").replaceChildren();clerk.mountSignIn($("clerk-sign-in"),{routing:"hash",signInFallbackRedirectUrl:"/account",signUpFallbackRedirectUrl:"/account"});mountedSignIn=true;message("Sign in or create your Brick ECU account.");}
  }
  $("refresh-account").addEventListener("click",refresh);
  async function start(){
+  let stage="configuration";
   try{const response=await fetch("/api/account/config",{cache:"no-store",credentials:"same-origin"});if(!response.ok)throw Error("Unavailable");const config=await response.json();if(!config.enabled){message("Customer accounts are coming soon. Registration is not open yet.");return}
    if(config.frontendApi!=="https://clerk.brickecu.com"||typeof config.publishableKey!=="string"||!/^pk_live_[A-Za-z0-9_-]+={0,2}$/.test(config.publishableKey))throw Error("Invalid account configuration");
-   await loadScript(config.frontendApi+"/npm/@clerk/ui@1/dist/ui.browser.js");await loadScript(config.frontendApi+"/npm/@clerk/clerk-js@6/dist/clerk.browser.js",config.publishableKey);
-   clerk=window.Clerk;if(!clerk)throw Error("Unavailable");await clerk.load({telemetry:{disabled:true}});synchronize();clerk.addListener(synchronize);
-  }catch{++generation;clearDashboard();auth.hidden=true;message("Customer accounts are temporarily unavailable. Please reload or contact support.")}
+   stage="UI download";await loadScript(config.frontendApi+"/npm/@clerk/ui@1/dist/ui.browser.js");stage="SDK download";await loadScript(config.frontendApi+"/npm/@clerk/clerk-js@6/dist/clerk.browser.js",config.publishableKey);
+   stage="SDK initialization";clerk=window.Clerk;const ClerkUI=window.__internal_ClerkUICtor;if(!clerk||typeof ClerkUI!=="function")throw Error("Unavailable");await clerk.load({ui:{ClerkUI},telemetry:{disabled:true}});stage="sign-in rendering";synchronize();clerk.addListener(synchronize);
+  }catch{++generation;clearDashboard();auth.hidden=true;message("Customer accounts are temporarily unavailable ("+stage+"). Please reload or contact support.")}
  }
  start();
 })();

@@ -45,3 +45,17 @@ test("JWKS requires known key ID and caches trusted public keys",async()=>{
  assert.equal(await verifyCustomerSession(req(undefined,token({},{alg:"RS256",typ:"JWT",kid:"unknown",jku:"https://evil.example"})),env,now),null);
  assert.equal(jwksCalls,1);
 });
+
+test("browser boot passes Clerk v6 UI constructor and mounts sign-in only after load",async()=>{
+ const {runInNewContext}=await import("node:vm");
+ const source=readFileSync(new URL("../account.js",import.meta.url),"utf8");
+ const nodes=new Map(),scripts=[];let loaded=false,mounted=false,listener;
+ const element=id=>{if(!nodes.has(id))nodes.set(id,{hidden:false,textContent:"",children:[],dataset:{},removeAttribute(){},replaceChildren(){},addEventListener(){}});return nodes.get(id)};
+ const ClerkUI=function ClerkUI(){};
+ const window={};
+ const clerk={user:null,session:null,async load(options){assert.equal(options.ui.ClerkUI,ClerkUI);loaded=true;},mountSignIn(node){assert.ok(loaded);assert.equal(node,element("clerk-sign-in"));mounted=true;},unmountUserButton(){throw Error("unmount of absent user button");},addListener(fn){listener=fn;}};
+ const document={getElementById:element,createElement(){return{setAttribute(){}}},head:{append(s){scripts.push(s.src);if(s.src.includes("/@clerk/ui@"))window.__internal_ClerkUICtor=ClerkUI;else window.Clerk=clerk;queueMicrotask(s.onload);}}};
+ runInNewContext(source,{window,document,fetch:async()=>Response.json({enabled:true,publishableKey:env.CLERK_PUBLISHABLE_KEY,frontendApi:"https://clerk.brickecu.com"})});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(scripts.length,2);assert.ok(loaded&&mounted);assert.equal(typeof listener,"function");assert.equal(element("account-auth").hidden,false);assert.equal(element("account-status").textContent,"Sign in or create your Brick ECU account.");
+});
