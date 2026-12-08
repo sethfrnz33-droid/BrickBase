@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>BrickOS | ECU Workspace</title><link rel="stylesheet" href="./app.css"></head>
+<title>BrickOS | ECU Workspace</title><link rel="stylesheet" href="./app.css?v=workspace-v1"></head>
 <body><div class="web-preview-banner" style="padding:8px;text-align:center;background:#162d39;color:#d5f6ff;font-weight:700">BRICKOS WEBSITE PREVIEW · LOCAL DATA · NO ECU CONNECTION</div>
-<header class="topbar"><div class="brand"><span class="brand-symbol">B<span>·</span></span><div><strong>BRICK<span>OS</span></strong><small>TUNING CONSOLE</small></div></div><div class="head-right"><div class="chip" id="connection-led"><i></i><span>NO ECU</span></div><div class="ecu-name" id="signature">Waiting for rusEFI</div><button class="subtle" id="connect">Reconnect</button><button class="subtle global-find" data-action="open-command" aria-label="Find tuning screen" title="Search all tuning screens">⌕ <span>Find screen</span></button></div></header>
+<header class="topbar"><div class="brand"><span class="brand-symbol">B<span>·</span></span><div><strong>BRICK<span>OS</span></strong><small>TUNING CONSOLE</small></div></div><div class="head-right"><label class="workspace-style" for="workspace-style"><span>Workspace</span><select id="workspace-style" aria-label="Workspace appearance" title="Select your preferred tuning workspace"><option value="brick">BrickOS</option><option value="ts">TunerStudio style</option><option value="haltech">Haltech style</option><option value="link">Link style</option></select></label><div class="chip" id="connection-led"><i></i><span>NO ECU</span></div><div class="ecu-name" id="signature">Waiting for ECU</div><button class="subtle" id="connect">Reconnect</button><button class="subtle global-find" data-action="open-command" aria-label="Find tuning screen" title="Search all tuning screens">⌕ <span>Find screen</span></button></div></header>
 <div class="layout app-shell">
 <aside class="sidebar app-rail" aria-label="Main navigation">
 <nav id="nav" aria-label="BrickOS sections">
@@ -19,5 +19,5 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="burn-flow" class="burn-overlay" hidden aria-live="polite"></div>
-<script type="module" src="./app.js?v=r87-shared-engine-20261206"></script>
+<script type="module" src="./app.js?v=workspace-v1"></script>
 </body></html>

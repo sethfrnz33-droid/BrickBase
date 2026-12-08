@@ -5,6 +5,30 @@ class XMLHttpRequest { constructor(){throw Error('Device upload unavailable in t
 import {createTsReplayEvaluator,replayTsSnapshot,parseTsReplayFixture,auditTsExpressions,tsProjectProperties,selectTsProjectGroup,validateTsPcVariable,summarizeTsDefinition,inspectIniProtocol,iniCommandCatalog,tunerStructure,iniUrlForSignature,matchingIni,parseIni,hex,unhex,le16,pageId,readArgs,outputArgs,writeArgs,burnArgs,getValue,putValue,relative,readBLog,TYPES,makePatch,validatePatch,decodeLiveFrame,calibrationWritePlan,crc32} from './core.mjs';
 import {readLocalIni,writeLocalIni,clearLocalIni} from './ini-fast-cache.mjs';
 
+/* WORKSPACE_APPEARANCE_BEGIN — presentation only; no ECU state, calls or rerender. */
+{
+ const appearanceOptions=new Set(['brick','ts','haltech','link']);
+ const appearanceKey='brickos-workspace-appearance-v1';
+ const control=document.getElementById('workspace-style');
+ if(control){
+  const root=document.documentElement;
+  const apply=value=>{
+   const style=appearanceOptions.has(value)?value:'brick';
+   root.dataset.workspaceStyle=style;
+   control.value=style;
+   return style;
+  };
+  let saved='brick';
+  try{saved=localStorage.getItem(appearanceKey)||'brick';}catch{}
+  apply(saved);
+  control.addEventListener('change',()=>{
+   const style=apply(control.value);
+   try{localStorage.setItem(appearanceKey,style);}catch{}
+  });
+ }
+}
+/* WORKSPACE_APPEARANCE_END */
+
 const $=x=>document.querySelector(x);
 const escapeHTML=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const cleanLabel=x=>String(x).replace(/([a-z])([A-Z])/g,'$1 $2').replace(/_/g,' ');
@@ -1774,4 +1798,17 @@ function websitePreviewStart(){
  });
  parent.postMessage({type:'brickos-preview-ready'},'*');
 }
+
+/* Preview preference bridge; no device access or change to iframe sandbox. */
+{
+ const allowedStyles=new Set(['brick','ts','haltech','link']);
+ const selector=document.getElementById('workspace-style');
+ const trustedParents=['https://brickecu.com','https://www.brickecu.com'];
+ selector?.addEventListener('change',()=>{if(allowedStyles.has(selector.value))parent.postMessage({type:'brickos-preview-appearance-changed',style:selector.value},'*');});
+ window.addEventListener('message',e=>{
+  if(e.source!==parent||!trustedParents.includes(e.origin)||e.data?.type!=='brickos-preview-appearance'||!allowedStyles.has(e.data.style)||!selector)return;
+  document.documentElement.dataset.workspaceStyle=e.data.style;selector.value=e.data.style;
+ });
+}
+
 websitePreviewStart();

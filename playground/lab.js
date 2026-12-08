@@ -6,7 +6,17 @@ let projectNotice='',sampleName='Built-in demo project',file=null,raw='',fixture
 function node(tag,value){const n=document.createElement(tag);if(value!==undefined)n.textContent=String(value);return n;}
 function projectFlags(){const result=Object.create(null);for(const part of flags.value.split(',').map(s=>s.trim()).filter(Boolean)){const m=part.match(/^([A-Za-z_]\w*)\s*=\s*([01])$/);if(!m)throw Error('Flags must use NAME=1 or NAME=0');result[m[1]]=m[2]==='1';}return result;}
 function sendFrame(){if(browserReady&&report&&raw&&!projectReading&&!msqReading&&!msqError&&lastBrowserRevision!==projectRevision){lastBrowserRevision=projectRevision;frame.contentWindow.postMessage({type:'brickos-preview',raw,file:file?.name||sampleName,flags:activeFlags,values:report.values,fixture:report.msqFixture||fixture},'*');sendSharedStim();}}
-window.addEventListener('message',e=>{if(e.source===frame.contentWindow&&e.data?.type==='brickos-preview-ready'){browserReady=true;sendFrame();}});
+// The preview has an opaque sandbox origin; persist only the validated presentation preference here.
+const previewAppearanceKey='brickos-preview-appearance-v1',previewAppearanceStyles=new Set(['brick','ts','haltech','link']);
+window.addEventListener('message',e=>{
+ if(e.source!==frame.contentWindow)return;
+ if(e.data?.type==='brickos-preview-ready'){
+  browserReady=true;sendFrame();let style='brick';try{const saved=localStorage.getItem(previewAppearanceKey);if(previewAppearanceStyles.has(saved))style=saved;}catch{}
+  frame.contentWindow.postMessage({type:'brickos-preview-appearance',style},'*');
+ }else if(e.data?.type==='brickos-preview-appearance-changed'&&previewAppearanceStyles.has(e.data.style)){
+  try{localStorage.setItem(previewAppearanceKey,e.data.style);}catch{}
+ }
+});
 fetch('/playground/source.json').then(r=>r.json()).then(x=>$('revision').textContent=x.release+' · '+x.sourceCommit.slice(0,8)+(x.iniIdentityReview?' · INI identity '+x.iniIdentityReview.release:'')).catch(()=>{$('revision').textContent='Source revision unavailable';});
 function coverageRow(label,done,total,description){
  const row=node('div');row.className='coverage-row';const head=node('div');head.className='coverage-head';head.append(node('strong',label),node('span',Number.isFinite(done)&&Number.isFinite(total)&&total>0?done+' / '+total+' · '+Math.round(done/total*100)+'%':total===0?'None declared':'Not tested'));
