@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// BrickOS/BrickBase public guide alignment: structural metadata, original website prose.
+// BrickOS/BrickBase archived ECU guide alignment: structural metadata, original website prose.
 // This checks repository source; it does not certify tuning, hardware, or a live deployment.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,11 +34,12 @@ test((guide.match(/<details class="wire-breakdown"/g)||[]).length===17,'Existing
 test(guide.includes('11 analog-voltage inputs (AV1–AV11)'),'AV11 data removed from installation guidance');
 test(guide.includes('Completing a stage doesn\'t prove')||guide.includes("Completing a stage doesn't prove"),'Missing calibration-validation caveat');
 test(!/HP Academy|High Performance Academy|HPA|practical standalone tuning/i.test(guide),'Public website must not reproduce or market third-party course');
-test(home.includes('/products/big-brick.html')&&product.includes('engine-setup.html#brick-ten-tour'),'Storefront product navigation does not link the 10-stage guide');
+test(!home.includes('/products/big-brick.html'),'Retired ECU must not appear in the public storefront');
+test(product.includes('engine-setup.html#brick-ten-tour'),'Archived product page must preserve its 10-stage guide link');
 test(software.includes('engine-setup.html#brick-ten-tour'),'Software page does not link 10-stage guide');
 test(map.includes('original Brick ECU')&&map.includes('node identifiers and chapter order'),'Original-language policy missing from crosswalk');
 if(errors.length){
  console.error('Ten-stage guide audit failed:\n- '+errors.join('\n- '));
  process.exit(1);
 }
-console.log('Ten-stage guide audit OK: ten ordered BrickOS IDs, original website stages, all navigation links and 17 wiring walkthroughs.');
+console.log('Ten-stage guide audit OK: ten ordered BrickOS IDs, original archived website stages, preserved navigation links and 17 wiring walkthroughs.');

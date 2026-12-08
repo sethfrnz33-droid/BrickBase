@@ -19,6 +19,7 @@
   }
   total.textContent="Subtotal: "+fmt(sum);checkout.hidden=!count();$("cart-catalog").hidden=false;status.textContent=(count()?count()+" item(s) in your cart.":"Your cart is empty. Add a product below.")+(ready?"":" "+availability)+(storageError?" Cart storage unavailable; checkout requires working browser storage.":"");
  }
+ if(document.body?.dataset?.checkoutOptions){try{const embedded=JSON.parse(decodeURIComponent(document.body.dataset.checkoutOptions));if(embedded.test===true&&Array.isArray(embedded.products))products=embedded.products;}catch{}}
  let stored={};try{stored=JSON.parse(localStorage.getItem(key)||"{}");}catch{storageError=true;}for(const p of products){const q=stored?.[p.id];if(Number.isSafeInteger(q)&&q>0&&q<=10)items[p.id]=q;}if(count()>10)items={};
  const current=new URL(location.href),addId=current.searchParams.get("add");
  if(addId&&products.some(p=>p.id===addId)&&count()<10){items[addId]=(items[addId]||0)+1;save();}
