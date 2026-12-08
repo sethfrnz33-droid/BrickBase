@@ -21,7 +21,7 @@
     "LIVE_SHIPPING_RATES_VERIFIED": "false",
     "LIVE_WEBHOOK_VERIFIED": "true",
     "CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsuYnJpY2tlY3UuY29tJA",
-    "CUSTOMER_ACCOUNTS_ENABLED": "false"
+    "CUSTOMER_ACCOUNTS_ENABLED": "true"
   },
   "durable_objects": {
     "bindings": [
