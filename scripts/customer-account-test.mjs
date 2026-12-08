@@ -59,3 +59,45 @@ test("browser boot passes Clerk v6 UI constructor and mounts sign-in only after 
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(scripts.length,2);assert.ok(loaded&&mounted);assert.equal(typeof listener,"function");assert.equal(element("account-auth").hidden,false);assert.equal(element("account-status").textContent,"Sign in or create your Brick ECU account.");
 });
+
+test("Clerk cookie fallback only serves same-origin requests and never overrides a bearer",async()=>{
+ const cookie="language=en; __session="+token();
+ const same={"sec-fetch-site":"same-origin","x-brick-session":"sess_Test",cookie};
+ const request=(headers)=>productionRequest(req(undefined,undefined,{headers}),env);
+ const r=await request(same);
+ assert.equal(r.status,200);
+ assert.equal((await r.json()).firmware.remaining,4);
+ assert.match(r.headers.get("vary"),/Cookie/i);
+ assert.equal((await request({cookie})).status,401);
+ assert.equal((await request({"sec-fetch-site":"same-origin",cookie})).status,401);
+ assert.equal((await request({...same,"x-brick-session":"sess_Other"})).status,401);
+ assert.equal((await request({...same,"sec-fetch-site":"same-site"})).status,401);
+ assert.equal((await request({...same,"sec-fetch-site":"cross-site"})).status,403);
+ assert.equal((await request({...same,origin:"https://other.example"})).status,403);
+ assert.equal((await request({...same,authorization:"Bearer malformed"})).status,401);
+ assert.equal((await request({...same,cookie:cookie+"; __session="+token()})).status,401);
+ assert.equal((await request({...same,cookie:"__session="+token({exp:now-1})})).status,401);
+});
+
+test("account page uses the same-origin cookie if Clerk JS cannot return a bearer",async()=>{
+ const {runInNewContext}=await import("node:vm");
+ const source=readFileSync(new URL("../account.js",import.meta.url),"utf8");
+ const nodes=new Map(),calls=[];
+ const element=id=>{if(!nodes.has(id))nodes.set(id,{hidden:false,textContent:"",children:[],dataset:{},removeAttribute(){},replaceChildren(){},addEventListener(){}});return nodes.get(id)};
+ const window={};
+ const clerk={user:{id:"user_Alice"},session:{id:"sess_Test",async getToken(){throw Error("Browser token unavailable");}},async load(){},mountUserButton(){},addListener(){}};
+ const document={getElementById:element,createElement(){return{setAttribute(){}}},head:{append(s){if(s.src.includes("/@clerk/ui@"))window.__internal_ClerkUICtor=()=>{};else window.Clerk=clerk;queueMicrotask(s.onload);}}};
+ runInNewContext(source,{window,document,fetch:async(path,opts)=>{
+  if(path==="/api/account/config")return productionRequest(req(path),env);
+  assert.equal(path,"/api/account/me");
+  assert.equal(opts.credentials,"same-origin");
+  assert.equal(opts.headers.Authorization,undefined);
+  assert.equal(opts.headers["X-Brick-Session"],"sess_Test");
+  calls.push(path);
+  return productionRequest(req(path,undefined,{headers:{"sec-fetch-site":"same-origin","x-brick-session":opts.headers["X-Brick-Session"],cookie:"__session="+token()}}),env);
+ }});
+ for(let i=0;i<200&&(!calls.length||element("account-dashboard").hidden);i++)await new Promise(resolve=>setTimeout(resolve,5));
+ assert.deepEqual(calls,["/api/account/me"]);
+ assert.equal(element("account-dashboard").hidden,false);
+ assert.equal(element("flash-count").textContent,"4 / 5");
+});

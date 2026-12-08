@@ -1,7 +1,7 @@
 // Read-only customer account API; no payment, firmware delivery or staff privileges.
 const ORIGIN="https://brickecu.com";
 const ISSUER="https://clerk.brickecu.com";
-const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"private, no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex, nofollow","referrer-policy":"no-referrer","vary":"Authorization"}});
+const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"private, no-store","x-content-type-options":"nosniff","x-robots-tag":"noindex, nofollow","referrer-policy":"no-referrer","vary":"Authorization, Cookie, X-Brick-Session"}});
 function bytes(s){if(typeof s!=="string"||!s||!/^[A-Za-z0-9_-]+$/.test(s)||s.length%4===1)throw Error("invalid encoding");return Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));}
 function obj(s){const x=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes(s)));if(!x||typeof x!=="object"||Array.isArray(x))throw Error("invalid token");return x;}
 function publicConfig(env){
@@ -48,20 +48,51 @@ async function publicKey(kid){
  if(Date.now()>=expires||!cachedKeys.has(kid))throw Error("unknown or expired signing key");
  return cachedKeys.get(kid);
 }
+// Clerk also sets __session on the application origin. Only use it on a
+// browser request from that exact origin, and never override an explicit bearer.
+function sessionToken(request){
+ const auth=request.headers.get("authorization");
+ if(auth!==null)return auth.length<=12000&&auth.startsWith("Bearer ")?auth.slice(7):null;
+ if(request.headers.get("sec-fetch-site")!=="same-origin")return null;
+ const raw=request.headers.get("cookie")||"";
+ if(raw.length>16384)return null;
+ const matches=raw.split(";").map(part=>part.trim()).filter(part=>part.startsWith("__session="));
+ return matches.length===1?matches[0].slice("__session=".length):null;
+}
+const rejectionLogged=new Map();
+function rejectSession(reason){
+ const now=Date.now();
+ if(now-(rejectionLogged.get(reason)??-Infinity)>=60000){
+  rejectionLogged.set(reason,now);
+  // Constant labels only: no JWTs, claims, cookies, or user identifiers.
+  console.warn("brickecu_customer_session_rejected",reason);
+ }
+ return null;
+}
 export async function verifyCustomerSession(request,env,now=Math.floor(Date.now()/1000)){
  if(!publicConfig(env))return null;
- const auth=request.headers.get("authorization")||"";
- if(auth.length>12000||!auth.startsWith("Bearer "))return null;
- const parts=auth.slice(7).split(".");if(parts.length!==3)return null;
+ const token=sessionToken(request);
+ if(!token||token.length>12000)return null;
+ const cookieAuth=!request.headers.has("authorization");
+ const expectedSession=cookieAuth?request.headers.get("x-brick-session"):null;
+ if(cookieAuth&&(!expectedSession||!/^sess_[A-Za-z0-9]{1,128}$/.test(expectedSession)))return null;
+ const parts=token.split(".");if(parts.length!==3)return rejectSession("jwt_format");
+ const [h,p,s]=parts;
+ let header,claims,signature;
+ try{header=obj(h);claims=obj(p);signature=bytes(s);}catch{return rejectSession("jwt_format");}
+ if(header.alg!=="RS256"||header.typ!=="JWT"||header.crit!==undefined)return rejectSession("jwt_header");
+ if(claims.iss!==ISSUER)return rejectSession("jwt_issuer");
+ if(claims.azp!==ORIGIN)return rejectSession("jwt_origin");
+ if(claims.act!==undefined||claims.sts!==undefined&&claims.sts!=="active")return rejectSession("jwt_session_state");
+ if(typeof claims.sub!=="string"||typeof claims.sid!=="string"||!/^user_[A-Za-z0-9]{1,128}$/.test(claims.sub)||!/^sess_[A-Za-z0-9]{1,128}$/.test(claims.sid))return rejectSession("jwt_identity");
+ if(cookieAuth&&claims.sid!==expectedSession)return rejectSession("jwt_session_mismatch");
+ if(![claims.exp,claims.nbf,claims.iat].every(Number.isSafeInteger)||claims.exp<=now||claims.nbf>now+5||claims.iat>now+5||claims.exp<=claims.iat||claims.exp-claims.iat>300)return rejectSession("jwt_time");
+ let key;
+ try{key=await publicKey(header.kid);}catch{return rejectSession("jwt_key_lookup");}
  try{
-  const [h,p,s]=parts,header=obj(h),claims=obj(p);
-  if(header.alg!=="RS256"||header.typ!=="JWT"||header.crit!==undefined)return null;
-  if(claims.iss!==ISSUER||claims.azp!==ORIGIN||claims.act!==undefined||claims.sts!==undefined&&claims.sts!=="active")return null;
-  if(typeof claims.sub!=="string"||typeof claims.sid!=="string"||!/^user_[A-Za-z0-9]{1,128}$/.test(claims.sub)||!/^sess_[A-Za-z0-9]{1,128}$/.test(claims.sid))return null;
-  if(![claims.exp,claims.nbf,claims.iat].every(Number.isSafeInteger)||claims.exp<=now||claims.nbf>now+5||claims.iat>now+5||claims.exp<=claims.iat||claims.exp-claims.iat>300)return null;
-  if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",await publicKey(header.kid),bytes(s),new TextEncoder().encode(h+"."+p)))return null;
-  return {accountId:claims.sub,sessionId:claims.sid};
- }catch{return null;}
+  if(await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,signature,new TextEncoder().encode(h+"."+p)))return {accountId:claims.sub,sessionId:claims.sid};
+ }catch{}
+ return rejectSession("jwt_signature");
 }
 export async function customerAccountRequest(request,env){
  const url=new URL(request.url);

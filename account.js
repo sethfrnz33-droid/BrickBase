@@ -8,11 +8,16 @@
   const id=++generation;clearDashboard();if(!clerk?.session){message("Sign in to view your license.");return}
   message("Checking your license…");
   try{const session=clerk.session;
-   const requestAccount=token=>fetch("/api/account/me",{headers:{Authorization:"Bearer "+token},cache:"no-store",credentials:"same-origin"});
-   let token=await session.getToken();if(id!==generation)return;
-   let response=token?await requestAccount(token):null;if(id!==generation)return;
-   if(!response||response.status===401){token=await session.getToken({skipCache:true});if(id!==generation)return;response=token?await requestAccount(token):null;if(id!==generation)return;}
-   if(!response||response.status===401)throw Error("Signed in, but your account session could not be verified. Reload to try again.");
+   const getToken=async options=>{try{return await session.getToken(options)}catch{return null}};
+   const requestAccount=(token)=>fetch("/api/account/me",{headers:token?{Authorization:"Bearer "+token}:{"X-Brick-Session":session.id},cache:"no-store",credentials:"same-origin"});
+   const token=await getToken();if(id!==generation)return;
+   let response=await requestAccount(token);if(id!==generation)return;
+   if(response.status===401){
+    const fresh=await getToken({skipCache:true});if(id!==generation)return;
+    if(fresh&&fresh!==token){response=await requestAccount(fresh);if(id!==generation)return;}
+    if(token&&response.status===401){response=await requestAccount(null);if(id!==generation)return;}
+   }
+   if(response.status===401)throw Error("Signed in, but your account session could not be verified. Reload to try again.");
    if(!response.ok)throw Error("Account data is temporarily unavailable.");
    const data=await response.json();if(id!==generation)return;const license=data.firmware;if(!license||!["active","inactive","not_purchased"].includes(license.status)||license.limit!==5||!Number.isInteger(license.remaining)||license.remaining<0||license.remaining>5)throw Error("Invalid account response");
    const active=license.status==="active";$("license-status").textContent=active?"Activated":license.status==="inactive"?"Inactive":"Not purchased";$("license-status").dataset.active=String(active);$("flash-count").textContent=active?license.remaining+" / 5":"—";Array.from($("flash-meter").children).forEach((node,i)=>node.dataset.remaining=String(active&&i<license.remaining));dash.hidden=false;message("");
