@@ -5,21 +5,48 @@ const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:
 function bytes(s){if(typeof s!=="string"||!s||!/^[A-Za-z0-9_-]+$/.test(s)||s.length%4===1)throw Error("invalid encoding");return Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));}
 function obj(s){const x=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes(s)));if(!x||typeof x!=="object"||Array.isArray(x))throw Error("invalid token");return x;}
 function publicConfig(env){
- if(env.CUSTOMER_ACCOUNTS_ENABLED!=="true"||typeof env.FIRMWARE_DB?.prepare!=="function"||typeof env.CLERK_JWT_KEY!=="string"||!env.CLERK_JWT_KEY.includes("BEGIN PUBLIC KEY"))return null;
+ if(env.CUSTOMER_ACCOUNTS_ENABLED!=="true"||typeof env.FIRMWARE_DB?.prepare!=="function")return null;
  const key=env.CLERK_PUBLISHABLE_KEY;
  if(typeof key!=="string"||!/^pk_live_[A-Za-z0-9_-]{1,512}={0,2}$/.test(key))return null;
  try{if(new TextDecoder().decode(bytes(key.slice(8).replace(/=+$/,"")))!=="clerk.brickecu.com$")return null;}catch{return null;}
  return {publishableKey:key,frontendApi:ISSUER};
 }
-let cachedPem="",cachedKey;
-async function publicKey(pem){
- if(cachedPem===pem&&cachedKey)return cachedKey;
- const clean=pem.trim().replace(/\\n/g,"\n");
- if(!/^-----BEGIN PUBLIC KEY-----[\s\S]+-----END PUBLIC KEY-----$/.test(clean))throw Error("invalid key");
- const raw=clean.replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\s/g,"");
- const key=await crypto.subtle.importKey("spki",Uint8Array.from(atob(raw),c=>c.charCodeAt(0)),{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
- if(key.algorithm.modulusLength<2048)throw Error("weak key");
- cachedPem=pem;cachedKey=key;return key;
+// Pinned Clerk Frontend API: never use a token-provided URL or embedded key.
+// Bounded cache and refresh cooldown limit network requests even with forged kids.
+const JWKS_URL=ISSUER+"/.well-known/jwks.json";
+let cachedKeys=new Map(),expires=0,lastAttempt=0,inflight=null;
+async function refreshKeys(){
+ if(inflight)return inflight;
+ if(Date.now()-lastAttempt<30000&&lastAttempt!==0)throw Error("JWKS refresh throttled");
+ lastAttempt=Date.now();
+ inflight=(async()=>{
+  const response=await fetch(JWKS_URL,{method:"GET",redirect:"error",headers:{accept:"application/json"},signal:AbortSignal.timeout(5000)});
+  if(!response.ok)throw Error("JWKS unavailable");
+  const reader=response.body.getReader();let size=0;const chunks=[];
+  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>65536)throw Error("oversized JWKS");chunks.push(value);}}
+  finally{await reader.cancel().catch(()=>{});}
+  const raw=new Uint8Array(size);let offset=0;for(const chunk of chunks){raw.set(chunk,offset);offset+=chunk.length;}
+  const data=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw));
+  if(!Array.isArray(data.keys)||data.keys.length>32)throw Error("invalid JWKS");
+  const keys=new Map();
+  for(const jwk of data.keys){
+   if(!jwk||jwk.kty!=="RSA"||jwk.alg!==undefined&&jwk.alg!=="RS256"||jwk.use!==undefined&&jwk.use!=="sig"||typeof jwk.kid!=="string"||!jwk.kid||jwk.kid.length>256)continue;
+   if(keys.has(jwk.kid))throw Error("duplicate JWKS key");
+   if(typeof jwk.n!=="string"||jwk.n.length>1024||typeof jwk.e!=="string"||jwk.e.length>12)continue;
+   const key=await crypto.subtle.importKey("jwk",{kty:"RSA",n:jwk.n,e:jwk.e,alg:"RS256",ext:true},{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
+   if(key.algorithm.modulusLength<2048||key.algorithm.modulusLength>4096)continue;
+   keys.set(jwk.kid,key);
+  }
+  if(!keys.size)throw Error("no usable signing keys");
+  cachedKeys=keys;expires=Date.now()+300000;
+ })();
+ try{await inflight;}finally{inflight=null;}
+}
+async function publicKey(kid){
+ if(typeof kid!=="string"||!kid||kid.length>256)throw Error("invalid key id");
+ if(Date.now()>=expires||!cachedKeys.has(kid))await refreshKeys();
+ if(Date.now()>=expires||!cachedKeys.has(kid))throw Error("unknown or expired signing key");
+ return cachedKeys.get(kid);
 }
 export async function verifyCustomerSession(request,env,now=Math.floor(Date.now()/1000)){
  if(!publicConfig(env))return null;
@@ -32,7 +59,7 @@ export async function verifyCustomerSession(request,env,now=Math.floor(Date.now(
   if(claims.iss!==ISSUER||claims.azp!==ORIGIN||claims.act!==undefined||claims.sts!==undefined&&claims.sts!=="active")return null;
   if(typeof claims.sub!=="string"||typeof claims.sid!=="string"||!/^user_[A-Za-z0-9]{1,128}$/.test(claims.sub)||!/^sess_[A-Za-z0-9]{1,128}$/.test(claims.sid))return null;
   if(![claims.exp,claims.nbf,claims.iat].every(Number.isSafeInteger)||claims.exp<=now||claims.nbf>now+5||claims.iat>now+5||claims.exp<=claims.iat||claims.exp-claims.iat>300)return null;
-  if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",await publicKey(env.CLERK_JWT_KEY),bytes(s),new TextEncoder().encode(h+"."+p)))return null;
+  if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",await publicKey(header.kid),bytes(s),new TextEncoder().encode(h+"."+p)))return null;
   return {accountId:claims.sub,sessionId:claims.sid};
  }catch{return null;}
 }
