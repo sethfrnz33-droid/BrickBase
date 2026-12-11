@@ -648,10 +648,15 @@ export async function productionRequest(request,env,stripeFetch,accessFetch,carr
   return new Response(asset.body,{status:asset.status,headers:h});
  }
 
+ if(path==="/playground/audit-worker.mjs"&&["https://brickecu.com","https://www.brickecu.com"].includes(url.origin)&&["GET","HEAD"].includes(request.method)){
+  const asset=await env.ASSETS.fetch(request);if(!asset.ok)return asset;
+  const headers=new Headers(asset.headers);headers.set("cross-origin-embedder-policy","require-corp");headers.set("cross-origin-resource-policy","same-origin");
+  return new Response(asset.body,{status:asset.status,headers});
+ }
  if(path.startsWith("/playground/browser/")&&["https://brickecu.com","https://www.brickecu.com"].includes(url.origin)){
   if(!["GET","HEAD"].includes(request.method))return json({error:"Method not allowed"},405);
   const filename=path.slice("/playground/browser/".length)||"index.html";
-  if(!["index.html","app.js","app.css","core.mjs","ini-fast-cache.mjs"].includes(filename))return json({error:"Not found"},404);
+  if(!["index.html","app.js","app.css","core.mjs","ini-fast-cache.mjs","map-layout.mjs","workspace.css"].includes(filename))return json({error:"Not found"},404);
   const asset=await env.ASSETS.fetch(new Request(url.origin+"/playground/browser/"+(filename==="index.html"?"":filename),{method:request.method}));
   if(!asset.ok)return asset;
   const hdr=new Headers(asset.headers);hdr.set("access-control-allow-origin","*");hdr.set("cross-origin-resource-policy","cross-origin");hdr.set("cross-origin-embedder-policy","require-corp");hdr.set("referrer-policy","no-referrer");hdr.set("x-content-type-options","nosniff");

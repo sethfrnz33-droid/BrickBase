@@ -39,6 +39,6 @@
   },
   "workspaceAppearance": {
     "sourceCommit": "e05a9fe936346b4939713dc9ec501456fe7236cc",
-    "scope": "Shared appearance stylesheet and controller only; existing R87 website parser and isolated transport retained."
+    "scope": "Upstream appearance options plus website-only layout, Settings and read-only saved map view. The base stylesheet, parser and isolated transport remain unchanged."
   }
 }

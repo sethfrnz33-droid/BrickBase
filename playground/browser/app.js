@@ -1,9 +1,10 @@
 /* Website-only adapter: no native bridge, no ECU communication. */
-const websiteValues=Object.create(null),websiteBaseValues=Object.create(null);let websiteSimActive=false;
+const websiteValues=Object.create(null),websiteBaseValues=Object.create(null);let websiteSimActive=false,websitePreviewPages=new Map(),websiteSavedMaps=null;
 const fetch=async()=>new Response(JSON.stringify({error:'Offline website preview — no device I/O'}),{status:503,headers:{'content-type':'application/json'}});
 class XMLHttpRequest { constructor(){throw Error('Device upload unavailable in the website preview');} }
 import {createTsReplayEvaluator,replayTsSnapshot,parseTsReplayFixture,auditTsExpressions,tsProjectProperties,selectTsProjectGroup,validateTsPcVariable,summarizeTsDefinition,inspectIniProtocol,iniCommandCatalog,tunerStructure,iniUrlForSignature,matchingIni,parseIni,hex,unhex,le16,pageId,readArgs,outputArgs,writeArgs,burnArgs,getValue,putValue,relative,readBLog,TYPES,makePatch,validatePatch,decodeLiveFrame,calibrationWritePlan,crc32} from './core.mjs';
 import {readLocalIni,writeLocalIni,clearLocalIni} from './ini-fast-cache.mjs';
+import {loadAxisReversed,mapRow,mapCellNeighbor,copyPreviewField} from './map-layout.mjs';
 
 /* WORKSPACE_APPEARANCE_BEGIN — presentation only; no ECU state, calls or rerender. */
 {
@@ -226,7 +227,7 @@ function drawTsTree(){
 }
 function chooseTsItem(id){if(!S.tsStructure?.itemById.has(id)||!confirmLeaveEditor())return;S.commandOpen=false;S.tsSelected=id;S.tuneCategory=S.tsStructure.itemById.get(id).section;S.tuneAtRoot=false;S.route='tuning';S.editor=null;S.field=null;S.tuneBrowserOpen=false;
  S.tuneRecent=[id,...S.tuneRecent.filter(x=>x!==id)].slice(0,12);savePrefs();render();window.scrollTo(0,0)}
-function commandResults(){const q=S.commandSearch.trim().toLowerCase();const routes=[['overview','Dashboard'],['tuning','Tuning library'],['gauges','Gauge studio'],['logs','Logging and files'],['system','ECU diagnostics']];
+function commandResults(){const q=S.commandSearch.trim().toLowerCase();const routes=[['overview','Dashboard'],['tuning','Tuning library'],['gauges','Gauge studio'],['logs','Logging and files'],['system','Settings and diagnostics']];
  const routeMatches=routes.filter(([key,label])=>!q||label.toLowerCase().includes(q)).map(([key,label])=>`<button data-command-route="${key}" class="command-result"><span>⌗</span><strong>${escapeHTML(label)}</strong><small>APP</small></button>`);
  const ts=S.tsStructure?.categories.flatMap(cat=>menuItems(cat).map(item=>({cat:cat.name,item})))||[];
  const items=ts.filter(({cat,item})=>!q?S.tuneFavorites.includes(item.id):(`${cat} ${item.label} ${item.id}`).toLowerCase().includes(q)).slice(0,50);
@@ -382,29 +383,31 @@ function allSettings(){const fields=(S.definition?.cal||[]).filter(x=>x.kind==='
 }
 function changed(){return S.editor&&S.editor.current.some((b,i)=>b!==S.editor.original[i])}
 function effectiveField(f){return f.kind==='array'&&(f.scale===null||f.translate===null)?{...f,scale:1,translate:0,editable:true,units:'raw'}:f}
-function entryValue(e,i){return getValue(e.current,relative(effectiveField(e.field),e.start),i,S.definition.endianness)}
+function entryValue(e,i){if(e.previewValues)return e.previewValues[i]??null;return getValue(e.current,relative(effectiveField(e.field),e.start),i,S.definition.endianness)}
 function activeEdit(){return S.axisSelection?S.editorAxes?.[S.axisSelection.axis]:S.editor}
 function selectedIndexes(){return S.axisSelection?[S.axisSelection.index]:S.selection}
 function stageSelected(fn){return stage(selectedIndexes(),fn,activeEdit())}
 function editorValue(index){return entryValue(S.editor,index)}
+function reversedMapRows(y,height){return Boolean(y&&Number.isFinite(y.field.scale)&&Number.isFinite(y.field.translate)&&loadAxisReversed(Array.from({length:height},(_,i)=>entryValue(y,i))))}
 function editorView(){
  const e=S.editor,f=e.field,table=f.height>1,curve=f.kind==='array'&&f.width>1&&f.height===1,grid=table||curve;
- const x=S.editorAxes?.x,y=S.editorAxes?.y,selected=S.axisSelection,dirty=staged();
+ const x=S.editorAxes?.x,y=S.editorAxes?.y,selected=S.axisSelection,dirty=staged(),preview=e.preview===true,reverse=reversedMapRows(y,f.height);
  const pageDirty=dirty.filter(d=>d.field.page===f.page);
  const isDirtyField=v=>v&&v.current.some((b,i)=>b!==v.original[i]);
  let content='',plot='';
  if(grid){
    const vals=Array.from({length:f.width*f.height},(_,i)=>editorValue(i));
    const numeric=vals.filter(Number.isFinite),lo=Math.min(...numeric),hi=Math.max(...numeric);
-   let html=`<div class="table-scroll"><table class="tune-grid axis-grid"><thead><tr><th class="axis-corner">${y?'LOAD / RPM':'ROW / COL'}</th>`+
+   let html=`<div class="table-scroll"><table class="tune-grid axis-grid"><thead><tr><th class="axis-corner">${x&&y?`${escapeHTML(y.field.units||'Load')} / ${escapeHTML(x.field.units||'RPM')}`:'ROW / COL'}</th>`+
     Array.from({length:f.width},(_,i)=>x?
-      `<th class="axis-heading ${selected?.axis==='x'&&selected.index===i?'axis-selected':''}"><button data-axis-cell="x" data-axis-index="${i}" title="Edit X axis">${format(entryValue(x,i))}</button></th>`:
+      `<th class="axis-heading ${selected?.axis==='x'&&selected.index===i?'axis-selected':''}"><button data-axis-cell="x" data-axis-index="${i}" title="${preview?'Select RPM bin':'Edit X axis'}">${format(entryValue(x,i))}</button></th>`:
       `<th class="axis-heading">${i+1}</th>`).join('')+'</tr></thead><tbody>';
-   for(let r=0;r<f.height;r++){
-     html+=`<tr><th class="axis-heading ${selected?.axis==='y'&&selected.index===r?'axis-selected':''}">${y?`<button data-axis-cell="y" data-axis-index="${r}" title="Edit Y axis">${format(entryValue(y,r))}</button>`:r+1}</th>`;
+   for(let visualRow=0;visualRow<f.height;visualRow++){
+     const r=mapRow(visualRow,f.height,reverse);
+     html+=`<tr><th class="axis-heading ${selected?.axis==='y'&&selected.index===r?'axis-selected':''}">${y?`<button data-axis-cell="y" data-axis-index="${r}" title="${preview?'Select load bin':'Edit Y axis'}">${format(entryValue(y,r))}</button>`:r+1}</th>`;
      for(let c=0;c<f.width;c++){
        const index=r*f.width+c,v=vals[index],level=hi===lo?0.5:(v-lo)/(hi-lo),bg=level>.7?'hot':level>.3?'mid':'cool',sel=!selected&&S.selection.includes(index)?'sel':'';
-       html+=`<td class="${bg} ${sel}"><button data-cell="${index}" title="Click to select, Shift-click for range, double-click to edit">${format(v)}</button></td>`;
+       html+=`<td class="${bg} ${sel}"><button data-cell="${index}" title="${preview?'Click to inspect value':'Click to select, Shift-click for range, double-click to edit'}">${format(v)}</button></td>`;
      }html+='</tr>';
    }
    content=html+'</tbody></table></div>'+`<p class="hint">${x||y?'Grey headings are editable axis cells.':'No axis arrays resolved from this firmware definition.'} Select cells, then adjust or set a value.${[x,y].some(a=>a&&(a.field.scale===null||a.field.translate===null))?' Conditional axis conversion could not be resolved; affected axes display and edit raw ECU units.':''}</p>`+
@@ -417,6 +420,10 @@ function editorView(){
      :`<input id="scalar-value" class="field" type="number" step="any" value="${Number.isFinite(val)?val:''}" style="width:100%" ${f.editable?'':'disabled'}>`;
    content=`<div class="panel"><div class="row"><div style="flex:1;min-width:140px"><h3>ECU value when opened</h3><div class="number">${format(getValue(e.original,relative(f,e.start),0,S.definition.endianness))} <span class="unit">${escapeHTML(f.units)}</span></div></div><div style="flex:2;min-width:180px"><label for="scalar-value">Value</label>${selector}</div></div></div>`;
  }
+ if(preview)return `<div class="ds-editor-header">${button('close-editor','‹ Back','ghost')}<div><h1>${escapeHTML(S.editorTable?.name||cleanLabel(f.name))}</h1><small>${f.width} × ${f.height} · ${escapeHTML(f.units||f.type)}</small></div><span class="pill">READ-ONLY TUNE</span></div>
+ <section class="panel ds-edit-panel preview-map"><div class="map-selection-bar"><strong>Saved tune</strong><span>${format(entryValue(activeEdit(),selectedIndexes()[0]))} ${escapeHTML(activeEdit().field.units||'')}</span></div>
+ <p class="map-trace-status" id="map-trace-status" role="status">Waiting for live axis values</p>${content.split('<p class="hint">')[0]}
+ <details class="map-plot-details"><summary>Map graph</summary>${plot}</details></section>`;
  return `<div class="ds-editor-header">${button('close-editor','‹ Back','ghost')}<div><h1>${escapeHTML(cleanLabel(f.name))}</h1><small>${f.width} × ${f.height} · ${escapeHTML(f.units||f.type)}</small></div><details class="editor-extras"><summary>Tools</summary><div>${button('backup','Backup & download','ghost')}${button('download-saved-backup','Download saved backup','ghost')}${button('export-patch','Save patch','ghost')}${button('import-patch','Load patch','ghost')}${button('ram-apply','Retry paused RAM operation','ghost',canApplyRam()?'':'disabled')}</div></details></div>`+
  (S.signatureMismatch?notice('Definition signature mismatch. ECU writes are blocked.','error'):'')+
  `<div class="grid g2 ds-editor-grid"><div class="panel ds-edit-panel"><div class="panel-header"><h2>${escapeHTML(f.name)}</h2><div class="btnrow"><span class="pill">${f.type}</span><span class="pill ${pageDirty.length?'orange':'green'}">${pageDirty.length?`${pageDirty.length} UNSAVED FIELDS`:'ECU MATCHED'}</span></div></div>${grid?`<div class="map-selection-bar"><strong>${S.axisSelection?`Axis ${S.axisSelection.axis.toUpperCase()} · ${S.axisSelection.index+1}`:`${S.selection.length} selected`}</strong><span>${escapeHTML(format(entryValue(activeEdit(),selectedIndexes()[0])))} ${escapeHTML(activeEdit().field.units||'')}</span>${button('range-mode',S.rangeMode?'Range ON':'Range OFF',S.rangeMode?'primary':'ghost')}</div>`:''}${grid?'<p class="map-trace-status" id="map-trace-status" role="status">Waiting for live axis values</p>':''}${content}<div class="toolbar spaced ds-edit-toolbar">${grid?
@@ -678,8 +685,18 @@ function updateProjectUI(){const n=$('#offline-ini-report');if(n)n.innerHTML=off
 
 function offlineIniAuditPanel(){const a=offlineIniAudit;return `<div class="panel"><div class="panel-header"><h2>Offline INI compatibility audit</h2></div><p class="tiny">Inspect a definition from any ECU without installing it, changing the active definition, or sending ECU commands.</p><label for="offline-ini-options">Explicit project flags (comma-separated NAME=0 or NAME=1)</label><input class="field" id="offline-ini-options" value="" placeholder="INI_VERSION_2=1, CELSIUS=0"><p class="tiny">Unspecified external options are reported; this preview never enables ECU commands.</p><label for="offline-ini-audit">Choose definition</label><input class="field" id="offline-ini-audit" type="file"><div id="offline-ini-report" role="status" aria-live="polite">${offlineIniAuditReport(a)}</div></div>`;}
 function offlineIniAuditReport(a){if(!a)return '<p class="tiny">No offline definition inspected.</p>';if(a.error)return `<p class="notice warn">${escapeHTML(a.error)}</p>`;return `${dataRow('File',a.file)}${dataRow('Signature',a.signature||'Unresolved')}${dataRow('Protocol family',a.family)}${dataRow('Live transport',a.liveAdapter)}${dataRow('Parsed settings / channels',a.parsedSettings+' / '+a.parsedChannels)}${dataRow('Pages / output bytes',a.pageSizes.length+' / '+(a.outputSize??'Unresolved'))}${dataRow('Conditional directives',a.conditionalCount)}${dataRow('Repeated definitions',a.duplicateFields.length)}${dataRow('Command declarations / buttons',a.commandCount+' / '+a.buttonCount)}${projectPanel()}${replayInspector()}${a.expressionAudit?`<h3>Expression compatibility</h3>${dataRow('Calculated formulas parsed',a.expressionAudit.formulaParsed+' / '+a.expressionAudit.formulas)}${dataRow('Attribute expressions parsed',a.expressionAudit.attributeParsed+' / '+a.expressionAudit.attributeExpressions)}${dataRow('Functions requiring external context',a.expressionAudit.contextFunctions.join(', ')||'None')}<details><summary>Expression diagnostics (offline only)</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHTML(JSON.stringify(a.expressionAudit,null,2))}</pre></details>`:''}${a.selectedProfile?`<h3>Selected definition profile</h3>${Object.entries(a.selectedProfile.counts).map(([k,v])=>dataRow(k,String(v))).join('')}${dataRow('Unspecified project flags',a.selectedProfile.unknownOptions.join(', ')||'None')}${dataRow('Symbolic page IDs',String(a.selectedProfile.symbolicPageIds))}${dataRow('Duplicate fields / out of bounds',a.selectedProfile.duplicateFields.length+' / '+a.selectedProfile.outOfBounds.length)}${dataRow('Unresolved codecs',String(a.selectedProfile.unresolvedCodecs.length))}<details><summary>Selected protocol, options and unresolved declarations</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHTML(JSON.stringify(a.selectedProfile,null,2))}</pre></details>`:''}<p class="tiny">Offline inspection only — not a live compatibility pass.</p>${a.issues.map(x=>`<p class="tiny">${escapeHTML(x)}</p>`).join('')}<details><summary>Protocol declarations</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHTML(JSON.stringify(a.metadata,null,2))}</pre></details>`;}
-function system(){const z=S.status;return pageHeader('06','Connection & diagnostics','ESP32-S3 firmware configuration and rusEFI connectivity',button('ping','Run ECU query','primary')+button('ecu-version','Firmware version','ghost')+button('ecu-errors','Check ECU errors','ghost')+button('load-ini','Import generated .ini','ghost'))+statusMessage()+`<div id="system-health">${systemHealth()}</div>`+iniCommandPanel()+offlineIniAuditPanel()+
- `<div class="grid g2"><div class="panel"><div class="panel-header"><h2>ESP32 native USB tuner</h2><span class="pill ${z?'green':'orange'}">${z?'READY':'NOT READY'}</span></div>${dataRow('Transport',z?.transport||'Unavailable')}${dataRow('USB host',z?.usb_device_ready?'ECU USB CONNECTED':'WAITING FOR ECU USB')}${dataRow('Protocol','Native rusEFI TunerStudio over USB')}${dataRow('USB gateway',z?.usb_gateway||'—')}${dataRow('ECU session',z?.usb_device_ready?'USB AVAILABLE':'WAITING FOR USB')}${dataRow('Last transport error',z?.last_error||'—')}${dataRow('Storage',z?.storage||'—')}${dataRow('Firmware version',S.firmwareVersion||'Not requested')}${dataRow('Configuration errors',S.ecuErrorMessage||'Not checked')}</div>
+let settingsSection='connection';
+const settingsSections={
+ connection:['Connection','Adapter status and TunerStudio'],
+ definition:['ECU definition','INI libraries and import'],
+ network:['Network','Wi-Fi and USB setup'],
+ diagnostics:['Diagnostics','Tools and compatibility']
+};
+function system(){
+ const z=S.status,isWebsite=location.pathname.startsWith('/playground/');
+ const links=Object.entries(settingsSections).map(([key,[name,sub]])=>`<button type="button" data-settings-panel="${key}" aria-pressed="${settingsSection===key}"><strong>${name}</strong><small>${sub}</small></button>`).join('');
+ let content='';
+ if(settingsSection==='connection')content=statusMessage()+`<div id="system-health">${systemHealth()}</div><div class="grid g2"><div class="panel"><div class="panel-header"><h2>ESP32 native USB tuner</h2><span class="pill ${z?'green':'orange'}">${z?'READY':'NOT READY'}</span></div>${dataRow('Transport',z?.transport||'Unavailable')}${dataRow('USB host',z?.usb_device_ready?'ECU USB CONNECTED':'WAITING FOR ECU USB')}${dataRow('Protocol','Native rusEFI TunerStudio over USB')}${dataRow('USB gateway',z?.usb_gateway||'—')}${dataRow('ECU session',z?.usb_device_ready?'USB AVAILABLE':'WAITING FOR USB')}${dataRow('Last transport error',z?.last_error||'—')}${dataRow('Storage',z?.storage||'—')}${dataRow('Firmware version',S.firmwareVersion||'Not requested')}${dataRow('Configuration errors',S.ecuErrorMessage||'Not checked')}</div>
  <div class="panel"><div class="panel-header"><h2>ECU definition</h2><span class="pill ${hasDef()?'green':'orange'}">${hasDef()?'LOADED':'MISSING'}</span></div>${dataRow('Connected ECU signature',S.ecuSignature||'—')}${dataRow('INI status',S.iniResolveState)}${dataRow('ECU SD INI import',S.status?.ecu_sd_ini_state||'Waiting for USB storage')}${dataRow('SD access attempts',String(S.status?.ecu_sd_ini_attempts??0))}${dataRow('Verified SD imports',String(S.status?.ecu_sd_ini_imports??0))}${dataRow('.ini expected signature',S.definition?.signature||'—')}${dataRow('Signature match',safeSignature()?'YES':'NO',safeSignature()?'good-text':'bad-text')}${dataRow('Calibration definitions',S.definition?.cal.length??0)}${dataRow('Output channel definitions',S.definition?.channels.length??0)}${dataRow('Write commands',z?.write_compiled?'ENABLED':z?'DISABLED BY INSTALLED ESP32 FIRMWARE':'ESP32 STATUS UNKNOWN')}${dataRow('Write authorization',z?.write_mode||'UNKNOWN')}${dataRow('Write runtime arm',z?.write_armed?'ACTIVE DURING WRITE':'Automatic (only during Burn)')}${dataRow('BrickOS firmware',z?.brick_os_build||'Older/unknown ESP32 firmware')}${button('disarm','Disarm writes','danger')}</div></div>
  <div class="section-label">DIRECT TUNERSTUDIO · TCP PORT 2000</div>
  <div class="panel"><h2>Native TunerStudio</h2>
@@ -688,14 +705,16 @@ function system(){const z=S.status;return pageHeader('06','Connection & diagnost
  ${dataRow('TunerStudio connection',z?.ts_observer_connected?'CONNECTED':'WAITING')}
  ${dataRow('Calibration owner',z?.cal_writer||'none')}
  ${dataRow('Last calibration writer',z?.cal_last_writer||'none')}</div>
- <div class="section-label">ECU DEFINITION MANAGER · INTERNAL SPIFFS</div>
+ `;
+ if(settingsSection==='definition')content=`<div class="section-label">ECU DEFINITION MANAGER · INTERNAL SPIFFS</div>
  <div class="panel"><div class="panel-header"><h2>Saved rusEFI definition</h2><span class="pill ${z?.ini_cached?'green':'orange'}">${z?.ini_cached?((z.ini_size/1024).toFixed(0)+' KB CACHED'):'NOT CACHED'}</span></div>
  <p class="tiny">Automatically imported from the ECU SD card over USB MSC LUN1 when available, saved on ESP32 SPIFFS, then cached on this phone for faster repeat loads. SHA-256 detects updates; live ECU signature checking remains required. Manual upload is a fallback.</p>
  <div class="spaced"><label for="ini-upload">Select rusEFI INI from this phone or computer</label><input class="field ini-file-input" id="ini-upload" type="file" accept=".ini,.txt,text/plain,application/octet-stream" aria-label="Choose rusEFI INI or text file"><p class="tiny">Select Browse in iPhone Files (not Photos). Filenames do not need to be rusefi.ini; the contents and ECU signature are checked.</p></div>
  <details class="spaced"><summary>iPhone alternative: paste INI text instead</summary><p class="tiny">Open the INI in Files or a text editor, copy its complete contents, then paste below. This bypasses iOS file-type restrictions.</p><textarea class="field ini-paste" id="ini-paste" rows="5" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Paste full generated rusEFI INI here"></textarea><div class="btnrow spaced">${button('ini-paste-import','Import pasted INI','primary')}</div></details>
  <div class="ini-import-status spaced" id="ini-import-progress" role="status" aria-live="polite">${escapeHTML(S.iniImportProgress)}</div><div class="btnrow spaced">${button('ini-read','Load saved INI','primary')}${button('ini-save','Save current INI to ESP32','ghost')}${button('ini-delete','Delete saved INI','danger')}</div>
  <div class="rule"></div><p class="tiny">AP-only build: no internet downloads. The phone loads the ESP32's locally stored ECU SD definition, not an internet copy. Browser storage is optional; if unavailable, the phone reloads from the ESP32.</p></div>
- <div class="section-label">BRICKOS WI-FI ACCESS POINT</div>
+ `;
+ if(settingsSection==='network')content=`<div class="section-label">BRICKOS WI-FI ACCESS POINT</div>
   <div class="panel"><div class="panel-header"><h2>3DS and phone Wi-Fi setup</h2><span class="pill ${z?.ap_settings_pending?'orange':'green'}">${z?.ap_settings_pending?'CONFIRM NEW NETWORK':'LOCAL AP'}</span></div>
   <p class="tiny">The ESP32 provides the IP address, gateway and DNS automatically to your Nintendo 3DS. In 3DS System Settings leave IP and DNS on Auto; Wi-Fi Internet Connection Test can still report no internet because this network is local-only.</p>
   ${dataRow('Network name',z?.ap_ssid||'brick')}${dataRow('Security',z?.ap_password_set?'WPA2-PSK':'Open network')}${dataRow('DHCP server',z?.ap_dhcp_running?'ACTIVE':'NOT READY','')}${dataRow('Gateway / DNS',z?.ap_address||'192.168.4.1')}${dataRow('Local name',z?.ap_dns_name||'brick.ecu')}
@@ -708,6 +727,11 @@ function system(){const z=S.status;return pageHeader('06','Connection & diagnost
    <div class="btnrow spaced">${button('wifi-save','Save Wi-Fi settings','primary')}</div>`}
   </div>
   <div class="section-label">USB CONNECTION</div><div class="panel"><h2>Connect Big Brick over USB</h2><div class="steps spaced"><div>Connect the STM32 USB device interface to the ESP32-S3 USB host interface using the same USB wiring as your proven working3wayhub firmware. USB host VBUS must be powered appropriately.</div><div>BrickOS speaks the rusEFI TunerStudio protocol directly to STM32 over USB; no TCP bridge or desktop TunerStudio connection is required.</div><div>Join the configured BrickOS Wi-Fi network (SSID shown above) and open <code>http://192.168.4.1/</code>; IP and DNS on the 3DS should both be Automatic.</div><div>BrickOS now attempts read-only ECU SD access over the STM32 USB Mass Storage interface (LUN1), if exposed by the installed firmware. Place a plain generated <code>rusefi.ini</code> on the card; it imports only when its signature matches the connected ECU. The ESP32 SPIFFS stores the verified copy. Existing USB CDC tuning remains active.</div></div></div>`;
+ if(settingsSection==='diagnostics')content=(isWebsite?'':`<div class="btnrow settings-actions">${button('ping','Run ECU query','primary')}${button('ecu-version','Firmware version','ghost')}${button('ecu-errors','Check ECU errors','ghost')}</div>`)+(isWebsite?'':iniCommandPanel())+offlineIniAuditPanel();
+ if(isWebsite&&settingsSection==='connection')content=`<section class="panel"><div class="panel-header"><h2>Offline simulator</h2><span class="pill">NO HARDWARE ACCESS</span></div><p>Playground uses the engine simulator and a saved tune. The browser preview never connects to a physical ECU.</p>${dataRow('Project',S.definition?.signature||'No definition loaded')}</section>`;
+ if(isWebsite&&settingsSection==='definition')content=`<section class="panel"><div class="panel-header"><h2>Active definition</h2></div>${dataRow('Firmware',S.definition?.signature||'No definition loaded')}${dataRow('Calibration fields',S.definition?.cal.length??0)}${dataRow('Telemetry channels',S.definition?.channels.length??0)}<p class="hint">Change the INI or MSQ in Playground’s Load your project panel.</p></section>`;
+ if(isWebsite&&settingsSection==='network')content=`<section class="panel"><div class="panel-header"><h2>Network</h2></div><p>Wi-Fi and USB setup are only available when using BrickOS on an adapter. No network settings are changed by this preview.</p></section>`;
+ return `<header class="app-page-head"><div><h1>Settings</h1><p>Connection, definitions, network, and diagnostics.</p></div></header><div class="settings-shell"><div class="settings-menu" role="group" aria-label="Settings sections">${links}</div><section class="settings-content" aria-label="${settingsSections[settingsSection][0]}">${content}</section></div>`;
 }
 let lastRenderedEditor='';
 function render(){const key=S.editor?.key||'',old=$('.table-scroll'),scroll=key&&key===lastRenderedEditor&&old?[old.scrollLeft,old.scrollTop]:null;const views={overview,gauges,tables,settings:allSettings,logs,system,tuning,tuner};page.innerHTML=(views[S.route]||overview)()+(S.commandOpen?commandPalette():'');markHeader();if(S.route==='tuning')drawTsTree();if(S.viewer)drawLogChart();drawTuneChart();if(S.route==='overview')drawLiveScope();drawBurnStatus();lastRenderedEditor=key;updateTuneLive();if(scroll){const next=$('.table-scroll');if(next){next.scrollLeft=scroll[0];next.scrollTop=scroll[1]}}updatePreviewNodes();}
@@ -715,7 +739,7 @@ function render(){const key=S.editor?.key||'',old=$('.table-scroll'),scroll=key&
 function drawTuneChart(){
  const e=S.editor;if(!e||!e.field||e.field.kind!=='array')return;
  const f=e.field,field=relative(f,e.start),count=f.width*f.height;
- const vals=Array.from({length:count},(_,i)=>getValue(e.current,field,i,S.definition.endianness));
+ const vals=Array.from({length:count},(_,i)=>e.preview?entryValue(e,i):getValue(e.current,field,i,S.definition.endianness));
  const finite=vals.filter(Number.isFinite);if(!finite.length)return;
  let lo=Math.min(...finite),hi=Math.max(...finite);if(lo===hi){lo--;hi++}
  const curve=$('#curve-chart');
@@ -741,7 +765,8 @@ function drawTuneChart(){
  ctx.clearRect(0,0,w,h);ctx.fillStyle='#0c1414';ctx.fillRect(0,0,w,h);
  const width=f.width,height=f.height;
  if(width<2||height<2)return;
- function pt(r,c){const normalized=(vals[r*width+c]-lo)/(hi-lo);
+ const reverse=reversedMapRows(S.editorAxes?.y,height);
+ function pt(r,c){const normalized=(vals[mapRow(r,height,reverse)*width+c]-lo)/(hi-lo);
   const x=w/2+(c/(width-1)-r/(height-1))*w*.34;
   const y=h*.48+(c/(width-1)+r/(height-1))*h*.22-normalized*h*.35;
   return {x,y,z:normalized};}
@@ -754,7 +779,7 @@ function drawTuneChart(){
   for(const q of points.slice(1))ctx.lineTo(q.x,q.y);
   ctx.closePath();ctx.fill();ctx.stroke();
  }
- ctx.fillStyle='#b2c9bd';ctx.font='13px monospace';ctx.fillText('LIVE ECU VALUES · ISOMETRIC VIEW',16,22);
+ ctx.fillStyle='#b2c9bd';ctx.font='13px monospace';ctx.fillText(e.preview?'SAVED TUNE · ISOMETRIC VIEW':'LIVE ECU VALUES · ISOMETRIC VIEW',16,22);
 }
 async function api(path,body=null,method='POST'){
  const opts=body===null?{cache:'no-store'}:{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
@@ -985,7 +1010,33 @@ async function loadEntry(f){
  const tracked=S.ramPages.get(f.page);if(tracked)for(let i=0;i<bytes.length;i++){const v=tracked.get(f.offset+i);if(v){if(bytes[i]!==v.ram){S.ramUncertain=true;throw Error("RAM changed outside this session; reconcile before editing")}entry.original[i]=v.original;}}
  S.edits.set(key,entry);return entry;
 }
+function loadWebsiteMap(name,page,tableId){
+ const f=S.definition?.cal.find(f=>f.name===name&&f.page===page);
+ if(!f||f.kind!=='array'||f.height<2)return toast('This offline preview only opens saved 2D maps.',true);
+ const tb=S.tsStructure?.tables.find(t=>(t.id===tableId||t.mapId===tableId)&&t.z===name)||S.tsStructure?.tables.find(t=>t.z===name);
+ const make=field=>{
+  if(!field)return null;
+  const data=websiteSavedMaps&&Object.hasOwn(websiteSavedMaps,field.name)?websiteSavedMaps[field.name]:null;
+  const bytes=copyPreviewField(field,websitePreviewPages);
+  if(websiteSavedMaps){
+   if(!bytes||!data||!Array.isArray(data.values)||data.values.length!==field.width*field.height||!data.values.every(Number.isFinite))return null;
+   return {field:{...field,units:typeof data.units==='string'?data.units:field.units,scale:1,translate:0},start:field.offset,key:entryKey(field),current:bytes,original:bytes,preview:true,previewValues:data.values};
+  }
+  // For captured bytes, use the TunerStudio (raw + offset) × scale convention.
+  if(!bytes||!Number.isFinite(field.scale)||!Number.isFinite(field.translate))return null;
+  return {field:{...field,translate:field.translate*field.scale},start:field.offset,key:entryKey(field),current:bytes,original:bytes,preview:true};
+ };
+ const map=make(f),axes={};
+ for(const [axis,size] of [['x',f.width],['y',f.height]]){
+  axes[axis]=make(S.definition.cal.find(c=>c.name===tb?.[axis]&&c.kind==='array'&&c.width*c.height===size));
+ }
+ if(!map||!axes.x||!axes.y)return toast('No complete matching tune data for this map. Load a matching MSQ in Playground.',true);
+ S.editor=map;S.editorAxes=axes;S.editorTable=tb;S.axisSelection=null;S.rangeMode=false;
+ S.selectStart=mapRow(0,f.height,reversedMapRows(axes.y,f.height))*f.width;
+ S.selection=[S.selectStart];render();
+}
 async function loadField(name,page,tableId=''){
+ if(S.iniRevision==='website-demo')return loadWebsiteMap(name,page,tableId);
  if(S.working)return toast('Finish current operation first',true);
  if(!safeSignature())return toast('Connect a firmware-matched ECU first',true);
  const f=S.definition.cal.find(f=>f.name===name&&f.page===page);if(!f)return toast('Calibration field not found',true);
@@ -1019,7 +1070,8 @@ function syncBurnDock(){
  const tuneButton=$('#nav [data-route="tuning"]');if(tuneButton){tuneButton.classList.toggle('has-staged',changes.length>0);tuneButton.dataset.pending=String(changes.length)}
 }
 function stage(index,fn,target=S.editor,redraw=true){
- const e=target;if(S.working||!e)return toast('Editor is busy',true);
+ const e=target;if(e?.preview)return;
+ if(S.working||!e)return toast('Editor is busy',true);
  const f=effectiveField(e.field);if(!f.editable)return toast('Field uses unsupported conditional scaling; edit is unavailable',true);
  if(!index?.length)return;
  const before=e.current.slice(),after=before.slice(),rf=relative(f,e.start);
@@ -1454,6 +1506,8 @@ document.addEventListener('click',async evt=>{
  const menuItem=evt.target.closest('[data-ts-item]');if(menuItem){chooseTsItem(menuItem.dataset.tsItem);return}
  const toggle=evt.target.closest('[data-ts-toggle]');if(toggle){const k=toggle.dataset.tsToggle;S.tsOpen[k]=S.tsOpen[k]===false?true:false;drawTsTree();return}
  const route=evt.target.closest('[data-route]');if(route){navTo(route.dataset.route);return}
+ const section=evt.target.closest('[data-settings-panel]');
+ if(section&&Object.hasOwn(settingsSections,section.dataset.settingsPanel)){settingsSection=section.dataset.settingsPanel;render();page.querySelector('[data-settings-panel][aria-pressed="true"]')?.focus({preventScroll:true});return;}
  const filter=evt.target.closest('[data-workspace-filter]');if(filter){if(filter.dataset.workspaceFilter==='tables')S.tableCategory=filter.dataset.category;else S.settingsCategory=filter.dataset.category;render();return}
  const axis=evt.target.closest('[data-axis-cell]');if(axis){shiftAxis(axis.dataset.axisCell,+axis.dataset.axisIndex);return}
  const cell=evt.target.closest('[data-cell]');if(cell){shiftCell(+cell.dataset.cell,evt.shiftKey);return}
@@ -1463,7 +1517,7 @@ document.addEventListener('click',async evt=>{
 });
 document.addEventListener('toggle',e=>{if(e.target.matches?.('[data-group-key]'))S.tuneGroupOpen.set(e.target.dataset.groupKey,e.target.open);},true);
 document.addEventListener('dblclick',e=>{
- const node=e.target.closest('[data-cell],[data-axis-cell]');if(!node||!S.editor)return;
+ const node=e.target.closest('[data-cell],[data-axis-cell]');if(!node||!S.editor||S.editor.preview)return;
  if(node.dataset.axisCell)S.axisSelection={axis:node.dataset.axisCell,index:Number(node.dataset.axisIndex)};
  else{S.axisSelection=null;S.selection=[Number(node.dataset.cell)];S.selectStart=S.selection[0]}
  const entry=activeEdit(),i=selectedIndexes()[0];if(!entry)return;
@@ -1525,14 +1579,14 @@ document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();runAction(e.shiftKey?'redo':'undo');return}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();runAction('redo');return}
   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){
-   const map=S.editor.field;
+   const map=S.editor.field,reverse=reversedMapRows(S.editorAxes?.y,map.height);
    if(S.axisSelection){const axis=S.axisSelection.axis,lim=axis==='x'?map.width:map.height;
-     const pos=Math.max(0,Math.min(lim-1,S.axisSelection.index+(['ArrowUp','ArrowLeft'].includes(e.key)?-1:1)));shiftAxis(axis,pos);
-   }else{const i=S.selection.at(-1)||0,delta=e.key==='ArrowUp'?-map.width:e.key==='ArrowDown'?map.width:e.key==='ArrowLeft'?-1:1;
-     shiftCell(Math.max(0,Math.min(map.width*map.height-1,i+delta)),e.shiftKey)}
+     const flip=axis==='y'&&reverse,visual=mapRow(S.axisSelection.index,lim,flip);
+     const pos=Math.max(0,Math.min(lim-1,visual+(['ArrowUp','ArrowLeft'].includes(e.key)?-1:1)));shiftAxis(axis,mapRow(pos,lim,flip));
+   }else{shiftCell(mapCellNeighbor(S.selection.at(-1)||0,map.width,map.height,e.key,reverse),e.shiftKey)}
    e.preventDefault();return;
   }
-  if(e.key==='Enter'){e.preventDefault();runAction('edit-selected');return}
+  if(e.key==='Enter'&&!S.editor.preview){e.preventDefault();runAction('edit-selected');return}
  }
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();showCommand();}else if(e.key==='Escape'&&S.commandOpen){S.commandOpen=false;render();}});
 $('#connect').onclick=requestPing;
@@ -1784,15 +1838,15 @@ function websitePreviewStart(){
    websiteSimActive=active;renderLiveValues();updateTuneLive();if(S.route==='overview')drawLiveScope();return;
   }
   if(e.data?.type!=='brickos-preview')return;
-  const {raw,file,flags,values,fixture}=e.data;
+  const {raw,file,flags,values,fixture,savedMaps}=e.data;
   if(typeof raw!=='string'||raw.length>2097152)return;
   try{
-   clearCalibrationSession();S.connected=false;S.ecuSignature='';S.rawIni=raw;S.definition=parseIni(raw);S.iniRevision='website-demo';S.signatureMismatch=false;
+   clearCalibrationSession();websitePreviewPages=new Map();websiteSavedMaps=savedMaps&&typeof savedMaps==='object'?savedMaps:null;S.connected=false;S.ecuSignature='';S.rawIni=raw;S.definition=parseIni(raw);S.iniRevision='website-demo';S.signatureMismatch=false;
    for(const key of Object.keys(websiteValues))delete websiteValues[key];for(const key of Object.keys(websiteBaseValues))delete websiteBaseValues[key];websiteSimActive=false;S.trace=[];
    for(const [key,value] of Object.entries(values||{}))if(typeof value==='number'&&Number.isFinite(value))websiteBaseValues[key]=websiteValues[key]=value;
    S.latest=null;S.gaugeSlots=[];S.scopeNames=[];S.route='overview';rebuildTs();
    offlineProject=openProject(raw,String(file||'Preview'),flags||{});
-   if(fixture){try{const f=parseTsReplayFixture(fixture);if(f.signature!==offlineProject.properties.signature)throw Error('Capture signature mismatch');offlineProject.replayResult=replayTsSnapshot(raw,offlineProject.flags,f.pages,f.output,offlineProject.values);offlineProject.replayMessage='Local replay — '+file;}catch(err){offlineProject.replayMessage=String(err.message||err);}}
+   if(fixture){try{const f=parseTsReplayFixture(fixture);if(f.signature!==offlineProject.properties.signature||f.signature!==S.definition.signature)throw Error('Capture signature mismatch');websitePreviewPages=f.pages;offlineProject.replayResult=replayTsSnapshot(raw,offlineProject.flags,f.pages,f.output,offlineProject.values);offlineProject.replayMessage='Local replay — '+file;}catch(err){offlineProject.replayMessage=String(err.message||err);}}
    render();
   }catch(err){toast('Preview: '+String(err.message||err),true);}
  });
