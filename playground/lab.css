@@ -208,3 +208,13 @@ body.kiosk-lab .lab .station-launch .browser-view-viewport #native{
  max-width:none;max-height:none;min-height:0;margin:0;box-sizing:content-box;border:none;
  zoom:var(--browser-guest-scale,1)
 }
+
+/* Expand only the browser station, keeping its live iframe mounted. */
+#browser-view-fullscreen[hidden],
+.browser-view-shell:has(#native[hidden]) #browser-view-fullscreen,
+.browser-view-options:has([data-browser-view="phone"][aria-pressed="true"]) #browser-view-fullscreen:not([aria-pressed="true"]),
+body.kiosk-lab .lab .station-launch .browser-view-viewport #native[hidden]{display:none}
+.browser-view-shell:fullscreen{box-sizing:border-box;display:flex;flex-direction:column;background:#0b1614;padding:8px 10px;overflow:hidden;color:#d9e2db}
+.browser-view-shell:fullscreen .browser-view-toolbar{flex:none}
+.browser-view-shell:fullscreen .browser-view-viewport{flex:1;min-height:0;overflow:hidden}
+.browser-view-shell:fullscreen [data-browser-view]{display:none}
