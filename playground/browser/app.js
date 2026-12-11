@@ -244,6 +244,22 @@ function updateTuneLive(){const strip=$('.tune-live-strip');if(strip){const fiel
 function traceWeights(values,value){if(!Number.isFinite(value)||!values.length||values.some(v=>!Number.isFinite(v)))return [];if(values.length===1)return [[0,1]];const increasing=values[1]>values[0];if(values.some((v,i)=>i&&(increasing?v<=values[i-1]:v>=values[i-1])))return [];if(increasing?value<=values[0]:value>=values[0])return [[0,1]];const last=values.length-1;if(increasing?value>=values[last]:value<=values[last])return [[last,1]];for(let i=0;i<last;i++){if(increasing?value<=values[i+1]:value>=values[i+1]){const t=(value-values[i])/(values[i+1]-values[i]);return [[i,1-t],[i+1,t]].filter(x=>x[1]>0);}}return [];}
 function updateMapTrace(){const grid=$('.axis-grid');if(!grid)return;for(const td of grid.querySelectorAll('.live-trace-cell')){td.classList.remove('live-trace-cell');td.style.removeProperty('--trace-weight');td.removeAttribute('data-live-weight');}const status=$('#map-trace-status'),tb=S.editorTable,axes=S.editorAxes;if(!status)return;status.textContent='Trace unavailable · exact INI axis channels required';if(!tb||!axes?.x||!axes?.y||[axes.x,axes.y].some(a=>a.field.scale===null||a.field.translate===null))return;if([axes.x,axes.y].some(a=>a.current.some((v,i)=>v!==a.original[i]))){status.textContent='Trace paused · axis edits pending verification';return;}const fields=tuneChannelIndex();const x=freshTuneValue(fields.get(tb.xChannel)),y=freshTuneValue(fields.get(tb.yChannel));if(x===null||y===null)return;const w=S.editor.field.width,h=S.editor.field.height;const xs=traceWeights(Array.from({length:w},(_,i)=>entryValue(axes.x,i)),x),ys=traceWeights(Array.from({length:h},(_,i)=>entryValue(axes.y,i)),y);if(!xs.length||!ys.length)return;for(const [r,wy] of ys)for(const [col,wx] of xs){const td=grid.querySelector(`[data-cell="${r*w+col}"]`)?.closest('td');if(td){const weight=wx*wy;td.classList.add('live-trace-cell');td.style.setProperty('--trace-weight',String(weight));td.dataset.liveWeight=Math.round(weight*100)+'%';}}status.textContent='Live trace · '+format(x)+' / '+format(y);}
 // The preview uses the ECU's own INI menu hierarchy, presented as a compact menu bar.
+// Reuse the embedded handheld artwork. INI references, not translated display
+// names, tell us whether an entry leads to a map or curve.
+function compactTuneItemIcon(st,id,seen=new Set(),depth=0){
+ if(st.tableMap?.has(id))return 11;
+ if(st.curveMap?.has(id))return 9;
+ if(seen.has(id)||seen.size>=128||depth>=8)return 12;
+ seen.add(id);
+ let icon=12;
+ for(const row of st.dialogs?.get(id)?.layout||[]){
+  if(!row.id)continue;
+  const child=compactTuneItemIcon(st,row.id,seen,depth+1);
+  if(child===11)return 11;
+  if(child===9)icon=9;
+ }
+ return icon;
+}
 function compactTuneMenus(st){
  const cats=st?.categories||[];
  const names=['Setup','Fuel','Ignition','Cranking','Idle'];
@@ -251,10 +267,10 @@ function compactTuneMenus(st){
  const rest=cats.filter(c=>!primary.includes(c));
  const entries=cat=>cat.entries.map(e=>e.kind==='item'?item(e.value):
   `<div class="compact-menu-group"><span>${escapeHTML(e.value.name)}</span>${e.value.items.map(item).join('')}</div>`).join('');
- const item=i=>`<button type="button" data-compact-item="${escapeHTML(i.id)}" ${S.tsSelected===i.id?'aria-current="true"':''}>${escapeHTML(i.label)}</button>`;
+ const item=i=>`<button type="button" data-compact-item="${escapeHTML(i.id)}" ${S.tsSelected===i.id?'aria-current="true"':''}>${dsIcon(compactTuneItemIcon(st,i.id))}<span>${escapeHTML(i.label)}</span></button>`;
  return `<div class="compact-tune-menus" role="group" aria-label="ECU tuning menus">
- ${primary.map(c=>`<details data-compact-menu><summary>${escapeHTML(c.name)}</summary><div class="compact-menu-list">${entries(c)}</div></details>`).join('')}
- ${rest.length?`<details data-compact-menu><summary>${primary.length?'More':'ECU menus'}</summary><div class="compact-menu-list compact-more">${rest.map(c=>`<details><summary>${escapeHTML(c.name)}</summary><div>${entries(c)}</div></details>`).join('')}</div></details>`:''}
+ ${primary.map(c=>`<details data-compact-menu><summary>${dsIcon(dsCategoryIcon(c.name))}<span>${escapeHTML(c.name)}</span></summary><div class="compact-menu-list">${entries(c)}</div></details>`).join('')}
+ ${rest.length?`<details data-compact-menu><summary>${dsIcon(12)}<span>${primary.length?'More':'ECU menus'}</span></summary><div class="compact-menu-list compact-more">${rest.map(c=>`<details><summary>${dsIcon(dsCategoryIcon(c.name))}<span>${escapeHTML(c.name)}</span></summary><div>${entries(c)}</div></details>`).join('')}</div></details>`:''}
  </div>`;
 }
 function tuning(){
@@ -436,7 +452,7 @@ function editorView(){
      :`<input id="scalar-value" class="field" type="number" step="any" value="${Number.isFinite(val)?val:''}" style="width:100%" ${f.editable?'':'disabled'}>`;
    content=`<div class="panel"><div class="row"><div style="flex:1;min-width:140px"><h3>ECU value when opened</h3><div class="number">${format(getValue(e.original,relative(f,e.start),0,S.definition.endianness))} <span class="unit">${escapeHTML(f.units)}</span></div></div><div style="flex:2;min-width:180px"><label for="scalar-value">Value</label>${selector}</div></div></div>`;
  }
- if(preview)return `<div class="ds-editor-header">${button('close-editor','‹ Back','ghost')}<div><h1>${escapeHTML(S.editorTable?.name||cleanLabel(f.name))}</h1><small>${f.width} × ${f.height} · ${escapeHTML(f.units||f.type)}</small></div><span class="pill">READ-ONLY TUNE</span></div>
+ if(preview)return `<div class="ds-editor-header">${button('close-editor','‹ Back','ghost')}<div><h1 class="preview-map-title">${dsIcon(11)}<span>${escapeHTML(S.editorTable?.name||cleanLabel(f.name))}</span></h1><small>${f.width} × ${f.height} · ${escapeHTML(f.units||f.type)}</small></div><span class="pill">READ-ONLY TUNE</span></div>
  <section class="panel ds-edit-panel preview-map"><div class="map-selection-bar"><strong>Saved tune</strong><span>${format(entryValue(activeEdit(),selectedIndexes()[0]))} ${escapeHTML(activeEdit().field.units||'')}</span></div>
  <p class="map-trace-status" id="map-trace-status" role="status">Waiting for live axis values</p>${content.split('<p class="hint">')[0]}
  <details class="map-plot-details"><summary>Map graph</summary>${plot}</details></section>`;

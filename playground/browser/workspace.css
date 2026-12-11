@@ -137,3 +137,14 @@ body.compact-browser{background:var(--bg)}
  .compact-menu-list button{min-height:42px}
  .compact-browser .settings-menu button{min-height:40px}
 }
+
+/* Handheld artwork at menu scale, with the original text labels retained. */
+.compact-tune-menus .ds-menu-icon{width:16px;height:16px;flex:0 0 16px}
+.compact-menu-list button,.compact-more>details>summary{display:flex;align-items:center;gap:7px}
+.compact-more>details>summary::after{content:"▾";margin-inline-start:auto;color:var(--muted);font-size:10px}
+.preview-map-title{display:flex;align-items:center;gap:8px}
+.preview-map-title .ds-menu-icon{width:24px;height:24px;flex-basis:24px}
+@media(max-width:760px){
+ .compact-tune-menus>details>summary{gap:3px}
+ .compact-tune-menus>details>summary .ds-menu-icon{width:14px;height:14px;flex-basis:14px}
+}

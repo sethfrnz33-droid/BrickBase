@@ -8,8 +8,8 @@ const app=read('playground/browser/app.js');
 const css=read('playground/browser/workspace.css');
 
 test('compact menus retain every INI leaf, all categories and the active screen',()=>{
- const source=app.slice(app.indexOf('function compactTuneMenus('),app.indexOf('function tuning(){'));
- const scope=vm.createContext({S:{tsSelected:''},escapeHTML:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')});
+ const source=app.slice(app.indexOf('function compactTuneItemIcon('),app.indexOf('function tuning(){'));
+ const scope=vm.createContext({S:{tsSelected:''},dsCategoryIcon:()=>0,dsIcon:i=>'<img alt="" data-icon="'+i+'">',escapeHTML:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')});
  vm.runInContext(source,scope);
  const render=scope.compactTuneMenus;
  const tree=tunerStructure(read('playground/demo-project/rusefi_proteus_f7.ini'));
@@ -19,13 +19,18 @@ test('compact menus retain every INI leaf, all categories and the active screen'
  assert.equal((markup.match(/data-compact-item=/g)||[]).length,leaves.length);
  for(const c of tree.categories)assert.ok(markup.includes(scope.escapeHTML(c.name)),c.name);
  assert.match(markup,/aria-current="true"/);
- assert.match(markup,/>Fuel<\/summary>/);
- assert.match(markup,/>Ignition<\/summary>/);
- assert.match(markup,/>More<\/summary>/);
+ assert.match(markup,/>Fuel<\/span><\/summary>/);
+ assert.match(markup,/>Ignition<\/span><\/summary>/);
+ assert.match(markup,/>More<\/span><\/summary>/);
  const unknown=render({categories:[{name:'Custom <Firmware>',entries:[{kind:'item',value:{id:'custom"item',label:'<Target>'}}]}]});
- assert.match(unknown,/>ECU menus<\/summary>/);
+ assert.match(unknown,/>ECU menus<\/span><\/summary>/);
  assert.match(unknown,/custom&quot;item/);
  assert.doesNotMatch(unknown,/<Target>/);
+ const ve=leaves.find(x=>x.section==='Fuel'&&x.label==='VE');
+ assert.ok(ve);
+ assert.equal(scope.compactTuneItemIcon(tree,ve.id),11);
+ assert.match(markup,/<img alt="" data-icon="11"><span>VE<\/span>/);
+ assert.equal(scope.compactTuneItemIcon({dialogs:new Map([['cycle',{layout:[{id:'cycle'}]}]])},'cycle'),12);
 });
 
 test('single work surface keeps tools behind a disclosure and map entry read-only',()=>{
