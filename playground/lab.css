@@ -193,3 +193,18 @@ body.kiosk-lab .lab .compat-overview{margin:0 0 10px;padding:12px 15px;border:1p
 .coverage-row progress{display:block;width:100%;height:10px;margin:9px 0;accent-color:#9ddd35}.coverage-row small{display:block;color:#b5c0ba;font-size:.76rem;line-height:1.4}
 .compat-findings{margin:12px 0;padding:12px;border:1px solid #496450;border-radius:3px}.compat-findings h3{margin:0 0 8px;font-size:1rem}.compat-findings p{font-size:.8rem;overflow-wrap:anywhere}.compat-findings details{margin:5px 0}.compat-findings summary{cursor:pointer;font-size:.84rem}
 @media(max-width:760px){.compat-quick{grid-template-columns:repeat(2,minmax(0,1fr))}.compat-coverage{grid-template-columns:1fr}.compat-overview-head h2{font-size:1rem}.compat-link{font-size:.78rem}}
+
+/* Browser station only: the guest receives a real responsive viewport,
+   independently of the Playground shell's phone/desktop layout. */
+.browser-view-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}
+.browser-view-options{display:flex;gap:4px;align-items:center}
+.browser-view-options button{padding:7px 13px;min-height:40px;border:1px solid #506653;background:#101c1b;color:#d9e2db;border-radius:4px;font:inherit;cursor:pointer}
+.browser-view-options button[aria-pressed="true"]{border-color:#b2e975;color:#d9ffb0;background:#263820;font-weight:700}
+.browser-view-options button:focus-visible{outline:2px solid #b2e975;outline-offset:2px}
+.browser-view-toolbar small{color:#b5c0ba;font: .73rem Consolas,monospace}
+.browser-view-viewport{width:100%;min-width:0;overflow:auto;display:flex;justify-content:center;align-items:flex-start}
+body.kiosk-lab .lab .station-launch .browser-view-viewport #native{
+ display:block;flex:none;width:var(--browser-guest-width,1280px);height:var(--browser-guest-height,820px);
+ max-width:none;max-height:none;min-height:0;margin:0;box-sizing:content-box;border:none;
+ zoom:var(--browser-guest-scale,1)
+}
