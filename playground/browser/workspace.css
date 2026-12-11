@@ -138,13 +138,44 @@ body.compact-browser{background:var(--bg)}
  .compact-browser .settings-menu button{min-height:40px}
 }
 
-/* Handheld artwork at menu scale, with the original text labels retained. */
-.compact-tune-menus .ds-menu-icon{width:16px;height:16px;flex:0 0 16px}
-.compact-menu-list button,.compact-more>details>summary{display:flex;align-items:center;gap:7px}
-.compact-more>details>summary::after{content:"▾";margin-inline-start:auto;color:var(--muted);font-size:10px}
-.preview-map-title{display:flex;align-items:center;gap:8px}
-.preview-map-title .ds-menu-icon{width:24px;height:24px;flex-basis:24px}
+/* Handheld artwork anchors the menu. Desktop preview can be scaled down by
+   the host, so size against the final footprint, not the guest CSS alone. */
+.compact-tune-menus{
+ display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;padding:5px;
+}
+.compact-tune-menus>details>summary{
+ min-height:62px;gap:9px;padding:4px 8px;font-size:14px;font-weight:650;
+ background:var(--panel2);border-color:var(--border);
+}
+.compact-tune-menus>details>summary::after{margin-inline-start:auto}
+.compact-tune-menus>details>summary .ds-menu-icon{width:48px;height:48px;flex:0 0 48px}
+.compact-menu-list button,.compact-more>details>summary{
+ display:flex;align-items:center;gap:10px;min-height:49px;font-size:14px;
+}
+.compact-menu-list .ds-menu-icon{width:36px;height:36px;flex:0 0 36px}
+.compact-more>details>summary::after{content:"▾";margin-inline-start:auto;color:var(--muted);font-size:11px}
+.preview-map-title{display:flex;align-items:center;gap:10px}
+.preview-map-title .ds-menu-icon{width:48px;height:48px;flex:0 0 48px}
+.compact-tune-workspace .ts-map-card .ds-menu-icon{
+ width:48px;height:48px;flex:0 0 48px;
+}
+@media(min-width:761px){
+ .compact-tune-menus>details:nth-last-child(-n+2)>.compact-menu-list{left:auto;right:0}
+}
+@media(min-width:761px) and (max-width:1000px){
+ .compact-tune-menus{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 @media(max-width:760px){
- .compact-tune-menus>details>summary{gap:3px}
- .compact-tune-menus>details>summary .ds-menu-icon{width:14px;height:14px;flex-basis:14px}
+ .compact-tune-menus{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+ .compact-tune-menus>details>summary{
+  min-height:49px;gap:4px;padding:3px 5px;font-size:12px;
+ }
+ .compact-tune-menus>details>summary .ds-menu-icon{width:32px;height:32px;flex-basis:32px}
+ .compact-menu-list .ds-menu-icon{width:32px;height:32px;flex-basis:32px}
+ .preview-map-title .ds-menu-icon,.compact-tune-workspace .ts-map-card .ds-menu-icon{
+  width:40px;height:40px;flex-basis:40px;
+ }
+}
+@media(max-width:350px){
+ .compact-tune-menus{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
