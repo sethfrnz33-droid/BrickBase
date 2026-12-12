@@ -1087,7 +1087,13 @@ export function iniPresentationCatalog(text,def,structure=tunerStructure(text)){
  }
  // Preserve decoded entries even when a nonliteral page expression was used.
  for(const [id,f] of fields)if(!declared.has(id))rawEntries.push({id,name:f.name,page:f.page,kind:f.kind,field:f,source:'',locations:paths.get(f.name)||[]});
- const entries=[...new Map(rawEntries.map(row=>[row.id,row])).values()];
+ const grouped=new Map();
+ for(const row of rawEntries){
+   const prior=grouped.get(row.id);
+   if(!prior)grouped.set(row.id,{...row,declarations:[row.source]});
+   else if(!prior.declarations.includes(row.source))prior.declarations.push(row.source);
+ }
+ const entries=[...grouped.values()];
  const channels=new Map((def?.channels||[]).map(f=>[f.name,f]));
  const channelGroups=new Map(),seen=new Set();let group='Other INI gauges';
  for(const line of lines(text,'GaugeConfigurations')){
