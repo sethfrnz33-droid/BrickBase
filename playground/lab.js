@@ -56,7 +56,7 @@ const formatted=v=>typeof v==='number'?Number.isFinite(v)?v.toLocaleString('en',
 function rows(target,entries,max=2000){target.replaceChildren();for(const [k,v] of entries.slice(0,max)){const row=node('div');row.className='lab-row';row.append(node('span',k),node('strong',formatted(v)));target.append(row);}if(entries.length>max)target.append(node('p','Showing '+max+' of '+entries.length+'; download report for all entries.'));}
 function renderValues(){if(!report)return;const q=search.value.toLowerCase();const entries=[...Object.entries(report.values),...(report.replay?.directErrors||[]).map(([k,v])=>[k,'Unresolved: '+v]),...(report.replay?.formulaErrors||[]).map(([k,v])=>[k,'Unresolved: '+v])];rows($('decoded'),entries.filter(([k,v])=>(k+' '+v).toLowerCase().includes(q)));}
 function draw(){ $('report').hidden=false;$('report-download').disabled=false;$('identity').textContent=(file?.name||sampleName)+' · '+(report.summary.protocol.signature||'No resolved signature');stats();showCompatibility();$('verdict').textContent=(report.replay?report.replay.mode+' — '+report.replay.direct+' direct channels decoded and '+report.replay.formulaResolved+' calculated channels resolved. ':'No valid replay. ')+(report.error?report.error+' ':'')+'Offline decoding is not live hardware or native 3DS compatibility certification.';$('diagnostics').textContent=JSON.stringify({features:report.counts,profile:report.summary.profile,unknownOptions:report.summary.unknownOptions,preprocessingValid:report.summary.validPreprocessing,issues:report.summary.issues,duplicates:report.summary.duplicateFields,outOfBounds:report.summary.outOfBounds,expressionAudit:report.expr,protocol:report.summary.protocol,legacyBrowserFields:report.legacy},null,2);renderValues();$('msq-report').hidden=!report.msq;if(report.msq){$('msq-status').textContent=report.msq.imported+' / '+report.msq.total+' MSQ constants imported; '+Object.keys(report.msq.errors).length+' unresolved. Missing fields are not imported.';rows($('msq-values'),[...Object.entries(report.msq.values),...Object.entries(report.msq.errors).map(([k,v])=>[k,'Unresolved: '+v])]);}else if(msq)$('msq-status').textContent=report.error||'MSQ import unavailable.';setupSimProject();sendFrame();}
-function analyze(){if(!raw)return;projectRevision++;if(nativeRunning)nativeButton.textContent='Apply selected project / restart';report=null;$('report').hidden=false;pendingReport('Analyzing this INI locally…');$('identity').textContent=file?.name||sampleName;status.textContent='Analyzing locally with the BrickOS source parser…';const token=++generation;if(worker)worker.terminate();clearTimeout(timer);try{activeFlags=projectFlags();}catch(e){status.textContent=e.message;failedReport(e.message);return;}try{worker=new Worker('/playground/audit-worker.mjs?v=17',{type:'module'});}catch(e){failedReport('Could not start the local analysis worker: '+e.message);return;}const current=worker;const fail=msg=>{if(token!==generation)return;clearTimeout(timer);current.terminate();status.textContent=msg;failedReport(msg);};timer=setTimeout(()=>fail('Analysis timed out; try a smaller definition or a narrower project profile.'),60000);worker.onerror=()=>fail('Local parser could not start. Refresh and retry.');worker.onmessage=({data})=>{if(token!==generation)return;clearTimeout(timer);current.terminate();if(!data.ok){status.textContent='Analysis failed: '+data.error;failedReport(status.textContent);return;}report={...data,projectNotice};status.textContent='Local analysis complete.';draw();};worker.postMessage({raw,flags:activeFlags,fixture,demo,msq});}
+function analyze(){if(!raw)return;projectRevision++;if(nativeRunning)nativeButton.textContent='Apply selected project / restart';report=null;$('report').hidden=false;pendingReport('Analyzing this INI locally…');$('identity').textContent=file?.name||sampleName;status.textContent='Analyzing locally with the BrickOS source parser…';const token=++generation;if(worker)worker.terminate();clearTimeout(timer);try{activeFlags=projectFlags();}catch(e){status.textContent=e.message;failedReport(e.message);return;}try{worker=new Worker('/playground/audit-worker.mjs?v=17',{type:'module'});}catch(e){failedReport('Could not start the local analysis worker: '+e.message);return;}const current=worker;const fail=msg=>{if(token!==generation)return;clearTimeout(timer);current.terminate();status.textContent=msg;failedReport(msg);};timer=setTimeout(()=>fail('Analysis timed out; try a smaller definition or a narrower project profile.'),60000);worker.onerror=()=>fail('Local parser could not start. Refresh and retry.');worker.onmessage=({data})=>{if(token!==generation)return;clearTimeout(timer);current.terminate();if(!data.ok){status.textContent='Analysis failed: '+data.error;failedReport(status.textContent);return;}report={...data,projectNotice};status.textContent='Local analysis complete.';draw();postDsiProject();};worker.postMessage({raw,flags:activeFlags,fixture,demo,msq});}
 function resetShare(){ $('share').hidden=!file;$('consent').checked=false;$('send').disabled=true;shareStatus.textContent=''; }
 async function sample(){
  const id=++generation;projectReading=true;$('msq').disabled=true;report=null;if(worker)worker.terminate();clearTimeout(timer);msqReading=false;msqError='';file=null;raw='';fixture=null;msq=null;demo=true;ini.value=capture.value=flags.value=$('msq').value='';$('report-download').disabled=true;resetShare();
@@ -79,8 +79,14 @@ capture.addEventListener('change',async()=>{const f=capture.files?.[0];if(!f){fi
 $('msq').addEventListener('change',async()=>{const selected=$('msq').files?.[0];msq=null;msqError='';projectNotice='';msqReading=!!selected;if(!selected){analyze();return;}try{const parsed=await readMsq(selected);if($('msq').files?.[0]!==selected)return;msq=parsed;msqReading=false;analyze();}catch(e){if($('msq').files?.[0]!==selected)return;msqReading=false;msqError=e.message;projectNotice='MSQ import failed: '+msqError;$('msq-status').textContent=msqError;analyze();}});
 $('sample').addEventListener('click',sample);$('analyze').addEventListener('click',analyze);search.addEventListener('input',renderValues);
 
-let selectedStation='3ds',dsiEpoch=0,dsiRom=null,dsiReady=false,lastBrowserRevision=-1;
+let selectedStation='3ds',dsiEpoch=0,dsiRom=null,dsiReady=false,lastBrowserRevision=-1,lastDsiRevision=-1;
 const dsiFrame=$('dsi-frame'),dsiLabel=$('dsi-status'),dsiButton=$('dsi-launch');
+function postDsiProject(){
+ if(!dsiReady||selectedStation!=='dsi'||!report||!raw||projectReading||lastDsiRevision===projectRevision)return;
+ lastDsiRevision=projectRevision;
+ dsiLabel.textContent='Preparing selected INI on virtual DSi SD card…';
+ dsiFrame.contentWindow.postMessage({type:'brick-dsi-project',raw,file:file?.name||sampleName,revision:projectRevision},location.origin);
+}
 function postDsiRom(){if(dsiReady&&dsiRom&&dsiFrame.getAttribute('src'))dsiFrame.contentWindow.postMessage({type:'brick-dsi-local-rom',file:dsiRom},location.origin);}
 $('dsi-local-rom').addEventListener('change',()=>{dsiRom=$('dsi-local-rom').files?.[0]||null;if(dsiRom){dsiLabel.textContent='Using local NDS for this session';postDsiRom();}});
 async function startDsi(){
@@ -89,7 +95,7 @@ async function startDsi(){
   const res=await fetch('/playground/dsi/runtime/manifest.json',{cache:'no-store'});if(!res.ok)throw Error('DSi runtime has not been published.');
   const m=await res.json();if(m.commit!=='4aee467df214df7f2f346bcba2219dd7bfafc4b2'||m.offlineOnly!==true)throw Error('Unverified DSi runtime.');
   if(epoch!==dsiEpoch)return;
-  dsiReady=false;dsiFrame.hidden=false;dsiFrame.src='/playground/dsi/runtime/index.html?embedded=1&station='+Date.now();dsiLabel.textContent='Booting native DSi station…';dsiButton.textContent='Restart DSi';dsiButton.disabled=false;
+  dsiReady=false;lastDsiRevision=-1;dsiFrame.hidden=false;dsiFrame.src='/playground/dsi/runtime/index.html?embedded=1&station='+Date.now();dsiLabel.textContent='Booting native DSi station…';dsiButton.textContent='Restart DSi';dsiButton.disabled=false;
  }catch(e){if(epoch===dsiEpoch){dsiLabel.textContent=e.message;dsiButton.disabled=false;}}
 }
 const sharedEngine={build:{...defaultBuild},stoich:14.7,mode:'manual',playing:false,elapsed:0,anchor:performance.now(),enabled:true,values:buildPreset(defaultBuild,'idle'),bindings:[]};
@@ -128,7 +134,7 @@ function selectView(station){
   const button=$(id);button.setAttribute('aria-pressed',String(active));button.querySelector('.station-indicator').textContent=active?'SELECTED':'SELECT STATION';
  }
  // Keep each iframe and its native memory alive. Only explicit restart discards edits.
- if(station==='dsi'){if(!dsiFrame.getAttribute('src')&&!dsiButton.disabled)startDsi();}
+ if(station==='dsi'){if(!dsiFrame.getAttribute('src')&&!dsiButton.disabled)startDsi();else postDsiProject();}
  else if(station==='browser'){if(!browserStarted)startBrowser();else{if(lastBrowserRevision!==projectRevision)sendFrame();sendSharedStim();}renderSharedStim();}
  else if(!dsFrame.getAttribute('src')){try{loadNative(currentProject());}catch(e){loadNative();nativeLabel.textContent=e.message;}}
  else if(nativeRunning&&nativeRevision!==projectRevision)nativeButton.textContent='Apply selected project / restart';
@@ -138,7 +144,8 @@ window.addEventListener('message',e=>{
  if(e.origin!==location.origin)return;
  if(e.source===dsiFrame.contentWindow&&dsiFrame.getAttribute('src')){
   if(e.data?.type==='brick-dsi-status'){dsiLabel.textContent=String(e.data.message).slice(0,180);$('dsi-local-label').hidden=!/not been published|wrong size|checksum mismatch|failed to fetch/i.test(dsiLabel.textContent);}
-  if(e.data?.type==='brick-dsi-ready'){dsiReady=true;postDsiRom();}
+  if(e.data?.type==='brick-dsi-ready'){dsiReady=true;postDsiRom();postDsiProject();}
+  if(e.data?.type==='brick-dsi-project-result'&&e.data.revision===lastDsiRevision){dsiLabel.textContent=String(e.data.message).slice(0,180);if(!e.data.ok)lastDsiRevision=-1;}
  }
  if(e.source===dsFrame.contentWindow&&e.data?.type==='brick-native-stim-state'&&nativeRevision===projectRevision){const readback=Array.isArray(e.data.readback)?e.data.readback:[];const root=$('stim-readback');root.replaceChildren(...readback.filter(x=>typeof x.name==='string'&&Number.isFinite(x.value)).map(x=>node('div',x.name+': '+x.value.toFixed(2))));}
  if(e.source===dsFrame.contentWindow&&e.data?.type==='brick-native-trace'){$('native-trace').hidden=!e.data.valid;$('native-trace').textContent=String(e.data.text||'');}
