@@ -2,8 +2,8 @@
 const websiteValues=Object.create(null),websiteBaseValues=Object.create(null);let websiteSimActive=false,websitePreviewPages=new Map(),websiteSavedMaps=null;
 const fetch=async()=>new Response(JSON.stringify({error:'Offline website preview — no device I/O'}),{status:503,headers:{'content-type':'application/json'}});
 class XMLHttpRequest { constructor(){throw Error('Device upload unavailable in the website preview');} }
-import {iniPresentationCatalog} from './core.mjs?v=ini-catalog-v1';
-import {createTsReplayEvaluator,replayTsSnapshot,parseTsReplayFixture,auditTsExpressions,tsProjectProperties,selectTsProjectGroup,validateTsPcVariable,summarizeTsDefinition,inspectIniProtocol,iniCommandCatalog,tunerStructure,iniUrlForSignature,matchingIni,parseIni,hex,unhex,le16,pageId,readArgs,outputArgs,writeArgs,burnArgs,getValue,putValue,relative,readBLog,TYPES,makePatch,validatePatch,decodeLiveFrame,calibrationWritePlan,crc32} from './core.mjs?v=ini-catalog-v1';
+import {iniPresentationCatalog} from './core.mjs?v=ini-catalog-v2';
+import {createTsReplayEvaluator,replayTsSnapshot,parseTsReplayFixture,auditTsExpressions,tsProjectProperties,selectTsProjectGroup,validateTsPcVariable,summarizeTsDefinition,inspectIniProtocol,iniCommandCatalog,tunerStructure,iniUrlForSignature,matchingIni,parseIni,hex,unhex,le16,pageId,readArgs,outputArgs,writeArgs,burnArgs,getValue,putValue,relative,readBLog,TYPES,makePatch,validatePatch,decodeLiveFrame,calibrationWritePlan,crc32} from './core.mjs?v=ini-catalog-v2';
 import {readLocalIni,writeLocalIni,clearLocalIni} from './ini-fast-cache.mjs';
 import {loadAxisReversed,mapRow,mapCellNeighbor,copyPreviewField} from './map-layout.mjs';
 
@@ -430,7 +430,8 @@ function allSettings(){
   const f=r.field,place=r.locations.find(l=>l.loc[0]===libraryCategory)||r.locations[0];
   const label=place?.label||cleanLabel(r.name),path=place?.loc.join(' / ')||other;
   const body=`<span><strong>${escapeHTML(label)}</strong><small>${escapeHTML(path)} · ${escapeHTML(r.name)} · Page ${r.page}</small></span>`;
-  return f?`<button class="field-item" data-load-field="${escapeHTML(f.name)}" data-field-page="${f.page}">${body}${f.width*f.height===1?settingValue(f):fieldGroupLabel(f)}</button>`:`<div class="field-item">${body}<small>Definition present · codec unsupported</small></div>`;
+  if(f&&r.declarations.length<=1)return `<button class="field-item" data-load-field="${escapeHTML(f.name)}" data-field-page="${f.page}">${body}${f.width*f.height===1?settingValue(f):fieldGroupLabel(f)}</button>`;
+  return `<details class="field-item"><summary>${body}<small>${r.declarations.length>1?'Multiple INI variants · inspect declaration':'Definition present · codec unsupported'}</small></summary>${r.declarations.map(d=>`<p class="tiny">${escapeHTML(d)}</p>`).join('')}</details>`;
  }).join('');
  return pageHeader('04','ECU settings','Browse the ECU’s original menu hierarchy or search every declared parameter',button('load-ini','Load definition','ghost'))+
  statusMessage()+`<div class="panel"><div class="panel-header"><h2>INI parameter catalogue</h2><span class="pill">${entries.length} parameters · ${catalog.missingCodec} undecoded</span></div>
