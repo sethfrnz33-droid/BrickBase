@@ -1,4 +1,4 @@
-import {buildBrickProjectImage} from './brick-project-fat.mjs';
+import {buildBrickProjectImage} from './brick-project-fat.mjs?v=2';
 const screenWidth = 256;
 const screenHeight = 192;
 const screenCount = 2;
@@ -2072,7 +2072,7 @@ function applyDsiStorageOptions(persist = true) {
 function applyDldiStorageOptions(persist = true) {
   if (!Module || !instance) return;
   if(brickProjectImagePath){
-    if(!setDldiSdCard(true,brickProjectImagePath,0,false))throw Error('Could not attach project virtual SD card');
+    if(!setDldiSdCard(true,brickProjectImagePath,64,false))throw Error('Could not attach project virtual SD card');
     updateStorageInfo();return;
   }
   const enabled = dldiSdEnableInput.checked;
