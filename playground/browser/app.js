@@ -1,9 +1,9 @@
 /* Website-only adapter: no native bridge, no ECU communication. */
-const websiteValues=Object.create(null),websiteBaseValues=Object.create(null);let websiteSimActive=false,websitePreviewPages=new Map(),websiteSavedMaps=null;
+const websiteValues=Object.create(null),websiteBaseValues=Object.create(null);let websiteSimActive=false,websitePreviewPages=new Map(),websiteSavedMaps=null,websiteFieldPreview=null;
 const fetch=async()=>new Response(JSON.stringify({error:'Offline website preview — no device I/O'}),{status:503,headers:{'content-type':'application/json'}});
 class XMLHttpRequest { constructor(){throw Error('Device upload unavailable in the website preview');} }
-import {iniPresentationCatalog} from './core.mjs?v=ini-catalog-v2';
-import {createTsReplayEvaluator,replayTsSnapshot,parseTsReplayFixture,auditTsExpressions,tsProjectProperties,selectTsProjectGroup,validateTsPcVariable,summarizeTsDefinition,inspectIniProtocol,iniCommandCatalog,tunerStructure,iniUrlForSignature,matchingIni,parseIni,hex,unhex,le16,pageId,readArgs,outputArgs,writeArgs,burnArgs,getValue,putValue,relative,readBLog,TYPES,makePatch,validatePatch,decodeLiveFrame,calibrationWritePlan,crc32} from './core.mjs?v=ini-catalog-v2';
+import {iniPresentationCatalog} from './core.mjs?v=ini-catalog-v3';
+import {createTsReplayEvaluator,replayTsSnapshot,parseTsReplayFixture,auditTsExpressions,tsProjectProperties,selectTsProjectGroup,validateTsPcVariable,summarizeTsDefinition,inspectIniProtocol,iniCommandCatalog,tunerStructure,iniUrlForSignature,matchingIni,parseIni,hex,unhex,le16,pageId,readArgs,outputArgs,writeArgs,burnArgs,getValue,putValue,relative,readBLog,TYPES,makePatch,validatePatch,decodeLiveFrame,calibrationWritePlan,crc32} from './core.mjs?v=ini-catalog-v3';
 import {readLocalIni,writeLocalIni,clearLocalIni} from './ini-fast-cache.mjs';
 import {loadAxisReversed,mapRow,mapCellNeighbor,copyPreviewField} from './map-layout.mjs';
 
@@ -140,7 +140,23 @@ let previewFlight=null;
 function resetSettingPreviews(){S.previewCache.clear();S.previewGeneration++;S.previewContext=''}
 function settingPreviewable(f){return f&&f.width*f.height===1&&['scalar','bits'].includes(f.kind)&&Number.isFinite(f.scale)&&Number.isFinite(f.translate)&&Number.isInteger(f.byteLength)&&f.byteLength>=1&&f.byteLength<=8&&f.page>=1&&f.offset>=0&&f.offset+f.byteLength<=S.definition?.pageSizes?.[f.page-1]}
 function previewLabel(f,v){if(!Number.isFinite(v))return 'Unavailable';if(f.kind==='bits')return (f.options?.[v]&&!/^\$|^INVALID|^reserved$/i.test(f.options[v])?f.options[v]:`Option ${v}`);return `${v.toLocaleString('en-US',{useGrouping:false,maximumSignificantDigits:6})}${f.units?' '+f.units:''}`}
-function settingValue(f){if(!settingPreviewable(f))return '<span class="setting-value">Unavailable</span>';const key=entryKey(f);const value=safeSignature()&&connected()?S.previewCache.get(key):null;return `<span class="setting-value" data-setting-preview="${escapeHTML(key)}">${escapeHTML(value?.label||(safeSignature()&&connected()?(staged().length?'Awaiting refresh':'Pending'):'Not connected'))}</span>`}
+function websiteFieldValues(f){
+ if(!f||!Number.isFinite(f.scale)||!Number.isFinite(f.translate))return null;
+ const data=websiteSavedMaps&&Object.hasOwn(websiteSavedMaps,f.name)?websiteSavedMaps[f.name]:null;
+ if(data&&Array.isArray(data.values)&&data.values.length===f.width*f.height&&data.values.every(Number.isFinite))return data.values;
+ const bytes=copyPreviewField(f,websitePreviewPages);
+ if(!bytes)return null;
+ const local={...relative(f,f.offset),translate:f.translate*f.scale};
+ const values=Array.from({length:f.width*f.height},(_,i)=>getValue(bytes,local,i,S.definition.endianness));
+ return values.every(Number.isFinite)?values:null;
+}
+function websiteFieldDetail(){
+ if(!websiteFieldPreview)return '';
+ const f=websiteFieldPreview,values=websiteFieldValues(f);
+ const row=values?values.slice(0,128).map((v,i)=>`<div class="field-item"><span>${values.length===1?'Saved value':('Entry '+(i+1))}</span><strong>${escapeHTML(previewLabel(f,v))}</strong></div>`).join(''):'<p class="hint">No matching value is available in this sample or captured tune. The definition is present.</p>';
+ return `<div class="modal gauge-modal" role="presentation"><section class="dialog gauge-dialog" role="dialog" aria-modal="true" aria-label="Offline setting preview"><div class="dialog-head"><div><span class="app-section">SAVED TUNE / OFFLINE ONLY</span><h2>${escapeHTML(cleanLabel(f.name))}</h2></div><button class="btn ghost" data-website-field-close>Close</button></div><p class="tiny">${escapeHTML(f.name)} · Page ${f.page} · ${escapeHTML(f.kind)} · ${escapeHTML(f.type)} · ${f.width} × ${f.height}</p><div class="field-list">${row}</div>${values&&values.length>128?`<p class="hint">Showing 128 of ${values.length} captured values.</p>`:''}<p class="hint">This preview does not communicate with an ECU or change calibration.</p></section></div>`;
+}
+function settingValue(f){if(S.iniRevision==='website-demo'){const v=websiteFieldValues(f);return `<span class="setting-value">${escapeHTML(v?.length===1?previewLabel(f,v[0]):'No sample value')}</span>`;}if(!settingPreviewable(f))return '<span class="setting-value">Unavailable</span>';const key=entryKey(f);const value=safeSignature()&&connected()?S.previewCache.get(key):null;return `<span class="setting-value" data-setting-preview="${escapeHTML(key)}">${escapeHTML(value?.label||(safeSignature()&&connected()?(staged().length?'Awaiting refresh':'Pending'):'Not connected'))}</span>`}
 function updatePreviewNodes(){for(const el of document.querySelectorAll('[data-setting-preview]')){const v=safeSignature()&&connected()?S.previewCache.get(el.dataset.settingPreview):null;el.textContent=v?.label||(safeSignature()&&connected()?(staged().length?'Awaiting refresh':'Pending'):'Not connected');el.classList.toggle('read',v?.ok===true);}}
 function previewViewContext(){return !S.editor&&((S.route==='tuning'&&!S.tuneBrowserOpen&&S.tsSelected)||S.route==='settings')&&safeSignature()&&connected()?`${S.ecuSignature}|${S.iniRevision}|${S.route}|${S.tsSelected}|${S.settingsCategory}|${S.search}`:''}
 async function pollSettingPreview(){
@@ -798,7 +814,7 @@ function system(){
  return `<header class="compact-page-title"><h1>Settings</h1></header><div class="settings-shell"><div class="settings-menu" role="group" aria-label="Settings sections">${links}</div><section class="settings-content" aria-label="${settingsSections[settingsSection][0]}">${content}</section></div>`;
 }
 let lastRenderedEditor='';
-function render(){const dashTools=$('#dash-tools');if(dashTools)dashboardToolsOpen=dashTools.open;const key=S.editor?.key||'',old=$('.table-scroll'),scroll=key&&key===lastRenderedEditor&&old?[old.scrollLeft,old.scrollTop]:null;const views={overview,gauges,tables,settings:allSettings,logs,system,tuning,tuner};page.innerHTML=(views[S.route]||overview)()+(S.commandOpen?commandPalette():'');markHeader();if(S.route==='tuning')drawTsTree();if(S.viewer)drawLogChart();drawTuneChart();if(S.route==='overview')drawLiveScope();drawBurnStatus();lastRenderedEditor=key;updateTuneLive();if(scroll){const next=$('.table-scroll');if(next){next.scrollLeft=scroll[0];next.scrollTop=scroll[1]}}updatePreviewNodes();}
+function render(){const dashTools=$('#dash-tools');if(dashTools)dashboardToolsOpen=dashTools.open;const key=S.editor?.key||'',old=$('.table-scroll'),scroll=key&&key===lastRenderedEditor&&old?[old.scrollLeft,old.scrollTop]:null;const views={overview,gauges,tables,settings:allSettings,logs,system,tuning,tuner};page.innerHTML=(views[S.route]||overview)()+(S.commandOpen?commandPalette():'')+websiteFieldDetail();markHeader();if(S.route==='tuning')drawTsTree();if(S.viewer)drawLogChart();drawTuneChart();if(S.route==='overview')drawLiveScope();drawBurnStatus();lastRenderedEditor=key;updateTuneLive();if(scroll){const next=$('.table-scroll');if(next){next.scrollLeft=scroll[0];next.scrollTop=scroll[1]}}updatePreviewNodes();}
 
 function drawTuneChart(){
  const e=S.editor;if(!e||!e.field||e.field.kind!=='array')return;
@@ -1076,7 +1092,8 @@ async function loadEntry(f){
 }
 function loadWebsiteMap(name,page,tableId){
  const f=S.definition?.cal.find(f=>f.name===name&&f.page===page);
- if(!f||f.kind!=='array'||f.height<2)return toast('This offline preview only opens saved 2D maps.',true);
+ if(!f)return toast('Field not found in current definition',true);
+ if(f.kind!=='array'||f.height<2){websiteFieldPreview=f;render();return;}
  const tb=S.tsStructure?.tables.find(t=>(t.id===tableId||t.mapId===tableId)&&t.z===name)||S.tsStructure?.tables.find(t=>t.z===name);
  const make=field=>{
   if(!field)return null;
@@ -1918,7 +1935,7 @@ function websitePreviewStart(){
   const {raw,file,flags,values,fixture,savedMaps}=e.data;
   if(typeof raw!=='string'||raw.length>2097152)return;
   try{
-   clearCalibrationSession();websitePreviewPages=new Map();websiteSavedMaps=savedMaps&&typeof savedMaps==='object'?savedMaps:null;S.connected=false;S.ecuSignature='';S.rawIni=raw;S.definition=parseIni(raw);S.iniRevision='website-demo';S.signatureMismatch=false;
+   clearCalibrationSession();websiteFieldPreview=null;websitePreviewPages=new Map();websiteSavedMaps=savedMaps&&typeof savedMaps==='object'?savedMaps:null;S.connected=false;S.ecuSignature='';S.rawIni=raw;S.definition=parseIni(raw);S.iniRevision='website-demo';S.signatureMismatch=false;
    for(const key of Object.keys(websiteValues))delete websiteValues[key];for(const key of Object.keys(websiteBaseValues))delete websiteBaseValues[key];websiteSimActive=false;S.trace=[];
    for(const [key,value] of Object.entries(values||{}))if(typeof value==='number'&&Number.isFinite(value))websiteBaseValues[key]=websiteValues[key]=value;
    S.latest=null;S.gaugeSlots=[];S.scopeNames=[];S.route='overview';rebuildTs();
@@ -1947,3 +1964,5 @@ websitePreviewStart();
 
 document.addEventListener('click',e=>{const q=e.target.closest?.('[data-catalog-page]');if(!q)return;const [kind,delta]=q.dataset.catalogPage.split(':');if(kind==='settings')libraryPage=Math.max(0,libraryPage+Number(delta));else channelPage=Math.max(0,channelPage+Number(delta));render();});
 document.addEventListener('change',e=>{if(e.target.id==='catalog-settings-group'){libraryCategory=e.target.value;libraryPage=0;render();}else if(e.target.id==='catalog-channel-group'){channelCategory=e.target.value;channelPage=0;render();}});
+
+document.addEventListener('click',e=>{if(e.target.closest?.('[data-website-field-close]')){websiteFieldPreview=null;render();}});
