@@ -305,18 +305,20 @@ export function tunerStructure(text){
   else if(curve){if(kind==='columnlabel')curve.labels=a;else curve[kind[0]]=a[0]||'';}
  }
  const dialogs=new Map();let dialog=null;
- for(const line of lines(text,'UserDefined')){
-  const m=line.match(/^(dialog|field|panel|commandButton)\s*=\s*(.*)$/i);if(!m)continue;
+ for(const line of [...lines(text,'UserDefined'),...lines(text,'UiDialogs')]){
+  const m=line.match(/^(dialog|field|panel|commandButton|displayOnlyField|settingSelector|indicatorPanel|liveGraph|gauge|indicator|label)\s*=\s*(.*)$/i);if(!m)continue;
   const a=args(m[2]),kind=m[1].toLowerCase(),raw=splitArgs(stripComment(m[2]));
   if(kind==='dialog'){dialog={id:a[0],label:a[1]||a[0],fields:[],panels:[],layout:[]};dialogs.set(a[0],dialog)}
   else if(dialog&&kind==='field'&&a.length>1&&/^[A-Za-z_]\w*$/.test(a[1])){const field={label:a[0],name:a[1],condition:raw.slice(2).filter(v=>v.startsWith('{')).join(' ')};dialog.fields.push(field);dialog.layout.push({kind:'field',...field});}
   else if(dialog&&kind==='commandbutton'&&a[1]){dialog.layout.push({kind:'command',label:a[0]||a[1],name:a[1],condition:raw.slice(2).join(', ')});}
   else if(dialog&&kind==='field'&&a[0]&&!a[1]){dialog.layout.push({kind:'text',label:a[0]});}
+  else if(dialog&&kind==='field'&&a[0]&&a[1]){dialog.layout.push({kind:'metadata',label:a[0],name:a[1],directive:kind});}
   else if(dialog&&kind==='panel'&&a[0]){dialog.panels.push(a[0]);const position=a.find((v,i)=>i>0&&/^(north|south|east|west|center)$/i.test(v))||'';dialog.layout.push({kind:'panel',id:a[0],position:position.toLowerCase(),condition:raw.slice(1).filter(v=>v.startsWith('{')).join(' ')});}
+  else if(dialog&&a[0])dialog.layout.push({kind:'metadata',label:a[0],name:a[1]||a[0],directive:kind});
  }
  const byId=new Map();for(const cat of roots){for(const item of cat.items)byId.set(item.id,item);for(const g of cat.groups)for(const item of g.items)byId.set(item.id,item)}
  function resolve(id,depth=0,seen=new Set()){
-  if(depth>7||seen.has(id))return {fields:[],tables:[]};seen.add(id);
+  if(depth>32||seen.has(id))return {fields:[],tables:[]};seen.add(id);
   const foundTables=[],foundFields=[];const tb=tableMap.get(id);
   if(tb&&tb.z)foundTables.push(tb);
   const d=dialogs.get(id);
@@ -1049,4 +1051,54 @@ export function parseTsReplayFixture(text){
   pages.set(Number(key),unhex(value));
  }
  return {signature:f.signature,output:unhex(f.output),pages};
+}
+
+
+// Presentation catalogue: never fabricates addresses, scaling or write eligibility.
+export function iniPresentationCatalog(text,def,structure=tunerStructure(text)){
+ const fields=new Map(),byName=new Map(),paths=new Map(),rawEntries=[];
+ const key=(page,name)=>page+':'+name;
+ for(const f of def?.cal||[]){
+   fields.set(key(f.page,f.name),f);
+   if(!byName.has(f.name))byName.set(f.name,[]);byName.get(f.name).push(f);
+ }
+ for(const cat of structure.categories){
+   for(const item of [...cat.items,...cat.groups.flatMap(g=>g.items)]){
+     const loc=[cat.name,item.group,item.label].filter(Boolean);
+     const resolved=structure.resolve(item.id);
+     const names=[...resolved.fields.map(f=>[f.name,f.label]),...resolved.tables.flatMap(t=>[t.x,t.y,t.z].filter(Boolean).map(n=>[n,n]))];
+     const curve=structure.curveMap.get(item.id);if(curve)for(const n of [curve.x,curve.y])if(n)names.push([n,n]);
+     for(const [name,label] of names){if(!paths.has(name))paths.set(name,[]);paths.get(name).push({loc,label});}
+   }
+ }
+ let section='',page=1;
+ const declared=new Set();
+ for(const original of String(text).replace(/\r/g,'').split('\n')){
+   const line=stripComment(original);if(!line)continue;
+   const sec=line.match(/^\[([^\]]+)\]/);if(sec){section=sec[1].toLowerCase();continue;}
+   if(section!=='constants')continue;
+   const eq=line.indexOf('=');if(eq<1)continue;
+   const name=line.slice(0,eq).trim(),value=line.slice(eq+1).trim();
+   if(name.toLowerCase()==='page'){const p=Number(value);if(Number.isInteger(p)&&p>0)page=p;continue;}
+   const kind=(splitArgs(value)[0]||'').trim().toLowerCase();
+   if(!['scalar','array','bits','string'].includes(kind))continue;
+   const id=key(page,name);declared.add(id);
+   rawEntries.push({id,name,page,kind,field:fields.get(id)||null,source:value,locations:paths.get(name)||[]});
+ }
+ // Preserve decoded entries even when a nonliteral page expression was used.
+ for(const [id,f] of fields)if(!declared.has(id))rawEntries.push({id,name:f.name,page:f.page,kind:f.kind,field:f,source:'',locations:paths.get(f.name)||[]});
+ const entries=[...new Map(rawEntries.map(row=>[row.id,row])).values()];
+ const channels=new Map((def?.channels||[]).map(f=>[f.name,f]));
+ const channelGroups=new Map(),seen=new Set();let group='Other INI gauges';
+ for(const line of lines(text,'GaugeConfigurations')){
+   const eq=line.indexOf('=');if(eq<1)continue;
+   const name=line.slice(0,eq).trim(),a=args(line.slice(eq+1));
+   if(name.toLowerCase()==='gaugecategory'){group=a[0]||'Other INI gauges';continue;}
+   const field=channels.get(a[0]);if(!field||seen.has(field.name))continue;
+   if(!channelGroups.has(group))channelGroups.set(group,[]);
+   channelGroups.get(group).push({field,label:a[1]||field.name});seen.add(field.name);
+ }
+ const other=[...channels.values()].filter(f=>!seen.has(f.name)).map(field=>({field,label:field.name}));
+ if(other.length)channelGroups.set('Other INI outputs',other);
+ return {entries,channelGroups,rawDeclarationCount:rawEntries.length,missingCodec:entries.filter(r=>!r.field).length};
 }
