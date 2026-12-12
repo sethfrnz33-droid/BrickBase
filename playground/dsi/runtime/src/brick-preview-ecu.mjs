@@ -16,14 +16,14 @@ export class BrickPreviewEcu{
   if(!this.def.signature)throw Error('INI lacks an unambiguous ECU signature');
   this.commands=iniCommandCatalog(project.raw).byName;
   this.notify=notify;this.activeOutput=null;this.outputUntil=0;this.seq=0;this.cached=true;this.last='Waiting for DSi traffic';this.rev=0;
-  this.pages=new Map();this.fixture=project.fixture;
-  this.def.pageSizes.forEach((n,i)=>{if(Number.isInteger(n)&&n>0&&n<=65536){const source=project.fixture?.pages?.get?.(i+1);this.pages.set(pageId(this.def,i+1),source?.length===n?new Uint8Array(source):new Uint8Array(n));}});
+  this.pages=new Map();this.unmappedPages=[];this.fixture=project.fixture?.signature===this.def.signature?project.fixture:null;
+  this.def.pageSizes.forEach((n,i)=>{if(Number.isInteger(n)&&n>0&&n<=65536){const source=this.fixture?.pages?.get?.(i+1);try{const id=pageId(this.def,i+1);if(this.pages.has(id))throw Error('Ambiguous page ID');this.pages.set(id,source?.length===n?new Uint8Array(source):new Uint8Array(n));}catch{this.unmappedPages.push(i+1);}}});
   this.output=new Uint8Array(Math.max(4,Math.min(65536,this.def.outputSize||4096)));
   if(project.fixture?.signature===this.def.signature&&project.fixture.output?.length===this.output.length)this.output.set(project.fixture.output);
   this.updateStim(project.stim);
  }
  updateStim(stim){
-  if(!stim?.enabled||!Array.isArray(stim.values))return;this.rpm=Number(stim.values[0]);if(!Number.isFinite(this.rpm))this.rpm=null;
+  if(!stim?.enabled||!Array.isArray(stim.values)){this.rpm=null;if(this.activeOutput)this.clearOutput('Stopped: simulator disabled');return;}this.rpm=Number(stim.values[0]);if(!Number.isFinite(this.rpm))this.rpm=null;
   if(this.rpm!==0&&this.activeOutput)this.clearOutput('Stopped: simulated engine RPM changed');
   for(let i=0;i<stim.values.length;i++){
    const aliases=[stim.bindings?.[i],...(stim.aliases?.[i]||[])].filter(Boolean).map(norm);
