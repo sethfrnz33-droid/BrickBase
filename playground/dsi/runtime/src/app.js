@@ -1,3 +1,4 @@
+import {buildBrickProjectImage} from './brick-project-fat.mjs';
 const screenWidth = 256;
 const screenHeight = 192;
 const screenCount = 2;
@@ -15,6 +16,7 @@ const dsiBios7Path = `${systemRoot}/dsi-bios7i.bin`;
 const dsiNandPath = `${systemRoot}/dsi-nand.bin`;
 const dsiSdPath = `${systemRoot}/dsi-sd.img`;
 const dldiSdPath = `${systemRoot}/dldi-sd.img`;
+let brickProjectImagePath=null,brickVerifiedRom=null,brickProjectSerial=0,brickPendingProject=null,brickProjectBusy=false,brickLocalLoading=false;
 
 const $ = (id) => document.getElementById(id);
 const statusText = $("statusText");
@@ -2069,6 +2071,10 @@ function applyDsiStorageOptions(persist = true) {
 
 function applyDldiStorageOptions(persist = true) {
   if (!Module || !instance) return;
+  if(brickProjectImagePath){
+    if(!setDldiSdCard(true,brickProjectImagePath,0,false))throw Error('Could not attach project virtual SD card');
+    updateStorageInfo();return;
+  }
   const enabled = dldiSdEnableInput.checked;
   const size = Number(dldiSdSizeSelect.value) || 128;
   const autoSize = storageGet(dldiSdAutoStorageKey, "0") === "1";
@@ -2456,7 +2462,7 @@ async function loadRomBytes(romBytes, romName = "game.nds") {
 
   if (!ok) {
     setStatus(cString(Module._pilas_last_error(instance)) || "Failed to load ROM");
-    return;
+    return false;
   }
 
   romLoaded = true;
@@ -2476,6 +2482,7 @@ async function loadRomBytes(romBytes, romName = "game.nds") {
   audio.startPreferred();
   wifiBridge.autoStart();
   setStatus(romName);
+  return true;
 }
 
 async function bootFirmwareMenu() {
@@ -2523,13 +2530,46 @@ async function brickLoadVerified(bytes){
  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
  if(!((bytes.length===10814464&&digest==='473937739a944c16f4d6f5b228521e6d6bf354b1b61cad2f9a4d12ba7afc6aca')||(bytes.length===10817536&&digest==='3529a8e496a39ebbab539cccb7e455cebbb8d7e20ff2e9ed642db4879bab9ff6')))throw Error('Brick DSi NDS checksum mismatch');
  consoleModeSelect.value='nds';bootModeSelect.value='direct';
- await loadRomBytes(bytes,'Brick-Tuner-Suite-DSi.nds');
+ brickVerifiedRom=bytes;
+ return await loadRomBytes(bytes,'Brick-Tuner-Suite-DSi.nds');
 }
+async function applyBrickProject(){
+ if(brickProjectBusy||brickLocalLoading||!brickVerifiedRom||!brickPendingProject)return;
+ brickProjectBusy=true;
+ try{
+  while(brickPendingProject){
+   const project=brickPendingProject;brickPendingProject=null;
+   const revision=project.revision,previous=brickProjectImagePath;
+   const path='/tmp/brick-project-'+(++brickProjectSerial)+'.img';
+   try{
+    const bytes=new TextEncoder().encode(project.raw);
+    const image=buildBrickProjectImage(bytes);
+    Module.FS.writeFile(path,image);
+    brickProjectImagePath=path;
+    if(!await loadRomBytes(brickVerifiedRom,'Brick-Tuner-Suite-DSi.nds'))throw Error('Native DSi boot failed with project SD image');
+    if(previous)try{Module.FS.unlink(previous)}catch{}
+    const message='INI staged on virtual SD: '+String(project.file).slice(0,80)+' — open INI & ECU Connection and mount SD if needed.';
+    setStatus(message);parent.postMessage({type:'brick-dsi-project-result',revision,ok:true,message},location.origin);
+   }catch(err){
+    brickProjectImagePath=previous;
+    try{Module.FS.unlink(path)}catch{}
+    const message='DSi INI handoff failed: '+err.message;
+    setStatus(message);parent.postMessage({type:'brick-dsi-project-result',revision,ok:false,message},location.origin);
+   }
+  }
+ }finally{brickProjectBusy=false;}
+}
+window.addEventListener('message',e=>{
+ if(e.origin!==location.origin||e.source!==parent||e.data?.type!=='brick-dsi-project')return;
+ const {raw,file,revision}=e.data;
+ if(typeof raw!=='string'||raw.length>2097152||typeof file!=='string'||!Number.isSafeInteger(revision))return;
+ brickPendingProject={raw,file,revision};void applyBrickProject();
+});
 let brickLocalFile=null,brickAutoDone=false;
 window.addEventListener('message',async e=>{
  if(e.origin!==location.origin||e.source!==parent||e.data?.type!=='brick-dsi-local-rom'||!(e.data.file instanceof File))return;
- brickLocalFile=e.data.file;if(!brickAutoDone)return;
- try{setStatus('Loading local Brick DSi NDS…');await brickLoadVerified(new Uint8Array(await brickLocalFile.arrayBuffer()));}catch(err){setStatus(err.message);}
+ brickLocalFile=e.data.file;if(!brickAutoDone||brickProjectBusy||brickLocalLoading)return;
+ brickLocalLoading=true;try{setStatus('Loading local Brick DSi NDS…');await brickLoadVerified(new Uint8Array(await brickLocalFile.arrayBuffer()));}catch(err){setStatus(err.message);}finally{brickLocalLoading=false;await applyBrickProject();}
 });
 async function autoloadRomFromQuery() {
  try {
@@ -2538,7 +2578,7 @@ async function autoloadRomFromQuery() {
   if(!response.ok)throw Error('Brick DSi NDS has not been published');
   await brickLoadVerified(new Uint8Array(await response.arrayBuffer()));
  }catch(error){console.warn(error);setStatus(error.message);}
- finally{brickAutoDone=true;parent.postMessage({type:'brick-dsi-ready'},location.origin);if(brickLocalFile){try{await brickLoadVerified(new Uint8Array(await brickLocalFile.arrayBuffer()));}catch(err){setStatus(err.message);}}}
+ finally{brickAutoDone=true;if(brickLocalFile){brickLocalLoading=true;try{await brickLoadVerified(new Uint8Array(await brickLocalFile.arrayBuffer()));}catch(err){setStatus(err.message);}finally{brickLocalLoading=false;}}parent.postMessage({type:'brick-dsi-ready'},location.origin);await applyBrickProject();}
 }
 
 function setRtcFromHost() {
