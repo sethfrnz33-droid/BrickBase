@@ -1,3 +1,5 @@
+import {BrickPreviewEcu} from './brick-preview-ecu.mjs?v=1';
+let brickPreviewEcu=null;
 import {buildBrickProjectImage} from './brick-project-fat.mjs?v=2';
 const screenWidth = 256;
 const screenHeight = 192;
@@ -826,8 +828,8 @@ class BrowserInternetBridge {
     this.enabled = false;
     this.hostMac = new Uint8Array([0x02, 0x50, 0x4D, 0x57, 0x45, 0x42]);
     this.broadcastMac = new Uint8Array([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
-    this.hostIp = new Uint8Array([10, 0, 2, 2]);
-    this.clientIp = new Uint8Array([10, 0, 2, 15]);
+    this.hostIp = new Uint8Array([192, 168, 4, 1]);
+    this.clientIp = new Uint8Array([192, 168, 4, 2]);
     this.guestMac = null;
     this.ipId = 1;
     this.nextSyntheticIp = 20;
@@ -872,6 +874,7 @@ class BrowserInternetBridge {
     const senderMac = frame.slice(offset + 8, offset + 14);
     const senderIp = frame.slice(offset + 14, offset + 18);
     const targetIp = frame.slice(offset + 24, offset + 28);
+    if(ipKey(targetIp)!==ipKey(this.hostIp))return;
     const payload = new Uint8Array(28);
     write16be(payload, 0, 1);
     write16be(payload, 2, 0x0800);
@@ -915,9 +918,7 @@ class BrowserInternetBridge {
       this.handleDhcp(dstMac, payload);
       return;
     }
-    if (dstPort === 53) {
-      this.handleDns(dstMac, srcIp, srcPort, payload);
-    }
+    // No DNS or external network in the Brick preview.
   }
 
   handleDhcp(dstMac, payload) {
@@ -991,56 +992,39 @@ class BrowserInternetBridge {
   }
 
   handleTcp(dstMac, srcIp, dstIp, packet) {
-    if (packet.length < 20) return;
-    const srcPort = read16be(packet, 0);
-    const dstPort = read16be(packet, 2);
-    const seq = read32be(packet, 4);
-    const dataOffset = (packet[12] >> 4) * 4;
-    const flags = packet[13];
-    if (dataOffset < 20 || packet.length < dataOffset) return;
-
-    const key = `${ipKey(srcIp)}:${srcPort}-${ipKey(dstIp)}:${dstPort}`;
-    let flow = this.tcpFlows.get(key);
-    if (!flow) {
-      flow = {
-        serverSeq: (0x50000000 + this.tcpFlows.size * 0x1000) >>> 0,
-        serverNext: 0,
-        clientNext: 0,
-        dstMac,
-        host: this.ipToDomain.get(ipKey(dstIp)) || ipKey(dstIp),
-      };
-      flow.serverNext = (flow.serverSeq + 1) >>> 0;
-      this.tcpFlows.set(key, flow);
-    }
-
-    if (flags & 0x04) {
-      this.tcpFlows.delete(key);
-      return;
-    }
-
-    if (flags & 0x02) {
-      flow.clientNext = (seq + 1) >>> 0;
-      this.sendTcp(this.hostMac, dstMac, dstIp, srcIp, dstPort, srcPort, flow.serverSeq, flow.clientNext, 0x12, new Uint8Array());
-      return;
-    }
-
-    const data = packet.slice(dataOffset);
-    if (data.length > 0) {
-      flow.clientNext = (seq + data.length) >>> 0;
-      this.sendTcp(this.hostMac, dstMac, dstIp, srcIp, dstPort, srcPort, flow.serverNext, flow.clientNext, 0x10, new Uint8Array());
-      const response = this.httpResponse(data, flow.host, dstPort);
-      if (response.length) {
-        this.sendTcp(this.hostMac, dstMac, dstIp, srcIp, dstPort, srcPort, flow.serverNext, flow.clientNext, 0x19, response);
-        flow.serverNext = (flow.serverNext + response.length + 1) >>> 0;
+    if (!brickPreviewEcu || packet.length<20 || ipKey(dstIp)!==ipKey(this.hostIp) || read16be(packet,2)!==80) return;
+    const srcPort=read16be(packet,0),seq=read32be(packet,4),ack=read32be(packet,8),flags=packet[13],offset=(packet[12]>>4)*4;
+    if(offset<20||offset>packet.length)return;
+    const key=ipKey(srcIp)+':'+srcPort;
+    let f=this.tcpFlows.get(key);
+    const send=(s,a,fl,data=new Uint8Array())=>this.sendTcp(this.hostMac,dstMac,dstIp,srcIp,80,srcPort,s,a,fl,data);
+    if(flags&4){this.tcpFlows.delete(key);return;}
+    if(flags&2){
+      if(!f||f.client!==((seq+1)>>>0)){
+        if(this.tcpFlows.size>=32)this.tcpFlows.delete(this.tcpFlows.keys().next().value);
+        f={start:(0x50000000+((this.ipId++&0xffff)<<12))>>>0,client:(seq+1)>>>0,request:new Uint8Array(),sent:0,acked:0,fin:false};this.tcpFlows.set(key,f);
       }
-      return;
+      send(f.start,f.client,0x12);return;
     }
-
-    if (flags & 0x01) {
-      flow.clientNext = (seq + 1) >>> 0;
-      this.sendTcp(this.hostMac, dstMac, dstIp, srcIp, dstPort, srcPort, flow.serverNext, flow.clientNext, 0x11, new Uint8Array());
-      this.tcpFlows.delete(key);
+    if(!f)return;
+    const base=f.start+1,data=packet.subarray(offset);
+    if(data.length){
+      if(seq===f.client&&!f.response){
+        if(f.request.length+data.length>2200000){this.tcpFlows.delete(key);return;}
+        const combined=new Uint8Array(f.request.length+data.length);combined.set(f.request);combined.set(data,f.request.length);f.request=combined;f.client=(f.client+data.length)>>>0;
+        const header=new TextDecoder().decode(combined.subarray(0,Math.min(combined.length,16384)));
+        const end=header.indexOf('\r\n\r\n'),length=Number(/(?:^|\r\n)Content-Length:\s*(\d+)/i.exec(header)?.[1]||0);
+        if(end>=0&&combined.length>=end+4+length)f.response=brickPreviewEcu.route(combined);
+      }
+      send(base+f.sent+(f.fin?1:0),f.client,0x10);
     }
+    if(flags&1){f.client=(seq+data.length+1)>>>0;send(base+f.sent+(f.fin?1:0),f.client,0x10);}
+    if(!f.response)return;
+    if(ack>=base&&ack<=base+f.sent)f.acked=Math.max(f.acked,ack-base);
+    const limit=Math.min(f.response.length,f.acked+Math.min(4096,read16be(packet,14)));
+    while(f.sent<limit){const n=Math.min(1024,limit-f.sent);send(base+f.sent,f.client,0x18,f.response.subarray(f.sent,f.sent+n));f.sent+=n;}
+    if(f.acked===f.response.length&&!f.fin){send(base+f.sent,f.client,0x11);f.fin=true;}
+    if(f.fin&&(flags&1))this.tcpFlows.delete(key);
   }
 
   httpResponse(data, host, port) {
@@ -1150,7 +1134,7 @@ class WifiBridge {
   }
 
   updateUi(text = "") {
-    const mode = "off";
+    const mode = brickPreviewEcu ? "browser" : "off";
     if (mode === "browser") {
       wifiBridgeBtn.textContent = this.internet.enabled ? "Restart internet" : "Start internet";
       wifiValue.textContent = text || (this.internet.enabled ? "browser internet" : "off");
@@ -1161,7 +1145,7 @@ class WifiBridge {
   }
 
   async toggle() {
-    if (wifiModeSelect.value === "browser") {
+    if (brickPreviewEcu && wifiModeSelect.value === "browser") {
       this.connectBrowser(false);
       return;
     }
@@ -1195,7 +1179,7 @@ class WifiBridge {
   }
 
   autoStart() {
-    if (!Module || !instance || wifiModeSelect.value !== "browser") return;
+    if (!Module || !instance || !brickPreviewEcu || wifiModeSelect.value !== "browser") return;
     this.connectBrowser(true);
   }
 
@@ -1204,9 +1188,10 @@ class WifiBridge {
     this.socket = null;
     this.channel?.close();
     this.channel = null;
+    this.internet.stop();
     this.internet.start();
     if (Module && instance) Module._pilas_set_wifi_bridge_enabled(instance, 1);
-    this.updateUi("browser internet");
+    this.updateUi("local simulated ECU");
     if (!quiet) setStatus("Browser internet enabled");
   }
 
@@ -1306,7 +1291,7 @@ class WifiBridge {
       let label = "";
       if (this.internet.enabled && type === 20) {
         this.internet.receive(type, body);
-        label = "browser internet";
+        label = "simulated ECU";
       } else if (this.channel) {
         this.channel.postMessage({ peerId: this.peerId, packet: packet.buffer });
         label = "local";
@@ -2542,13 +2527,18 @@ async function applyBrickProject(){
    const revision=project.revision,previous=brickProjectImagePath;
    const path='/tmp/brick-project-'+(++brickProjectSerial)+'.img';
    try{
+    brickPreviewEcu=await BrickPreviewEcu.create(project,message=>{
+      const el=document.getElementById('brick-preview-output');if(el)el.textContent=message;
+    });
+    wifiModeSelect.value='browser';
+    const simLabel=document.getElementById('brick-preview-output');if(simLabel)simLabel.textContent='SIMULATED ECU — no physical hardware connected';
     const bytes=new TextEncoder().encode(project.raw);
     const image=buildBrickProjectImage(bytes);
     Module.FS.writeFile(path,image);
     brickProjectImagePath=path;
     if(!await loadRomBytes(brickVerifiedRom,'Brick-Tuner-Suite-DSi.nds'))throw Error('Native DSi boot failed with project SD image');
     if(previous)try{Module.FS.unlink(previous)}catch{}
-    const message='INI staged on virtual SD: '+String(project.file).slice(0,80)+' — open INI & ECU Connection and mount SD if needed.';
+    const message='Offline simulated ECU ready; INI staged on virtual SD: '+String(project.file).slice(0,80)+' — open INI & ECU Connection and mount SD if needed.';
     setStatus(message);parent.postMessage({type:'brick-dsi-project-result',revision,ok:true,message},location.origin);
    }catch(err){
     brickProjectImagePath=previous;
@@ -2561,10 +2551,11 @@ async function applyBrickProject(){
 }
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==parent||e.data?.type!=='brick-dsi-project')return;
- const {raw,file,revision}=e.data;
+ const {raw,file,revision,fixture,stim}=e.data;
  if(typeof raw!=='string'||raw.length>2097152||typeof file!=='string'||!Number.isSafeInteger(revision))return;
- brickPendingProject={raw,file,revision};void applyBrickProject();
+ brickPendingProject={raw,file,revision,fixture,stim};void applyBrickProject();
 });
+window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===parent&&e.data?.type==='brick-dsi-stim')brickPreviewEcu?.updateStim(e.data.state);});
 let brickLocalFile=null,brickAutoDone=false;
 window.addEventListener('message',async e=>{
  if(e.origin!==location.origin||e.source!==parent||e.data?.type!=='brick-dsi-local-rom'||!(e.data.file instanceof File))return;
