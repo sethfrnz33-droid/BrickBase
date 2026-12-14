@@ -60,3 +60,26 @@ body.phone-console .brick-power{position:static;grid-column:1/-1;width:32px;heig
 body.phone-console .brick-hinge .brick-shoulder{width:30%;height:30px;min-height:30px;top:4px;font-size:14px}
 body.phone-console .brick-dsi:fullscreen{width:100vw!important;max-width:none!important;height:100dvh!important;overflow:auto;justify-content:flex-start}
 body.phone-console .brick-dsi:fullscreen>.brick-device{width:min(100%,490px)!important}
+
+/* Frameless mobile DSi: preserve both 256:192 screens and keep every input in flow. */
+body.phone-console .brick-dsi{height:auto;min-height:0;overflow:visible;padding:4px;width:min(100%,490px);box-sizing:border-box}
+body.phone-console .brick-device{filter:none;margin:0;width:100%;container-type:inline-size}
+body.phone-console .brick-lid,body.phone-console .brick-base,body.phone-console .brick-hinge{background:transparent;border:0;border-radius:0;box-shadow:none;padding:0;overflow:visible;aspect-ratio:auto}
+body.phone-console .brick-lcd.top,body.phone-console .brick-lcd.bottom{position:relative;inset:auto;transform:none;width:100%;aspect-ratio:4/3;border:0;border-radius:0;box-shadow:none}
+body.phone-console .brick-hinge-bar{display:none}
+body.phone-console .brick-base{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+body.phone-console .brick-dpad,body.phone-console .brick-abxy{position:relative;inset:auto;transform:none;width:min(100%,132px);aspect-ratio:1;filter:none}
+body.phone-console .brick-abxy{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr)}
+body.phone-console .brick-abxy button{position:static;width:100%;height:100%;font-size:16px}
+body.phone-console .brick-abxy .x{grid-area:1/2}
+body.phone-console .brick-abxy .y{grid-area:2/1}
+body.phone-console .brick-abxy .a{grid-area:2/3}
+body.phone-console .brick-abxy .b{grid-area:3/2}
+body.phone-console .brick-dpad button{font-size:16px}
+body.phone-console .brick-system button{height:44px;width:84px}
+body.phone-console .brick-power{height:44px;width:44px}
+body.phone-console .brick-hinge{height:44px;min-height:44px!important}
+body.phone-console .brick-hinge .brick-shoulder{height:44px;top:0;width:42%}
+body.phone-console .brick-dsi-footer button{min-height:44px}
+body.phone-console .brick-dsi-topline{width:100%;max-width:100%;overflow-wrap:anywhere}
+body.phone-console .brick-dsi:fullscreen{height:100dvh!important;overflow:auto}

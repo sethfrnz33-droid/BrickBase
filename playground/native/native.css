@@ -332,3 +332,31 @@ body.phone-console .console .system button{position:static;min-height:32px;min-w
 body.phone-console .console .hinge .shoulders button,body.phone-console .console .hinge .shoulders #shoulder-combo{min-height:30px;width:28%}
 body.phone-console .console:fullscreen{overflow:auto;justify-content:flex-start;padding:5px;width:100vw!important}
 body.phone-console .console:fullscreen>.lid,body.phone-console .console:fullscreen>.shell,body.phone-console .console:fullscreen>.hinge,body.phone-console .console:fullscreen>.diagnostics{width:min(100%,490px)!important}
+
+/* Mobile controls use layout grids, not the absolute positioning of the physical shell. */
+body.embedded-kiosk.phone-console,body.embedded-kiosk.phone-console main{height:auto;min-height:0;overflow:visible}
+body.embedded-kiosk.phone-console main{padding:4px}
+body.embedded-kiosk.phone-console .kiosk-bar{display:grid;max-height:none;overflow:visible;gap:4px}
+body.embedded-kiosk.phone-console .drive-workspace{display:block;flex:none}
+body.embedded-kiosk.phone-console .drive-workspace>.console{width:min(100%,490px);max-width:none;margin:0 auto!important}
+body.phone-console .console{--tap:clamp(32px,9.5cqw,44px);--stick:clamp(40px,12cqw,54px)}
+body.phone-console .console>.lid,body.phone-console .console>.shell,body.phone-console .console>.hinge{width:100%;padding:0;border:0;box-shadow:none;background:transparent;border-radius:0;overflow:visible;aspect-ratio:auto}
+body.phone-console .console>.lid::before,body.phone-console .console>.lid::after,body.phone-console .console>.shell::before,body.phone-console .console>.shell::after,body.phone-console .console>.hinge::before,body.phone-console .console>.hinge::after{display:none}
+body.phone-console .console .upper-display,body.phone-console .console .lower-display{width:100%;height:auto;border:0;border-radius:0;box-shadow:none;position:relative;inset:auto;transform:none;overflow:hidden}
+body.phone-console .console .upper-display canvas,body.phone-console .console .lower-display canvas{display:block;width:100%;height:auto}
+body.phone-console .console .upper-display canvas{aspect-ratio:5/3}
+body.phone-console .console .lower-display canvas{aspect-ratio:4/3;touch-action:none}
+body.phone-console .console .control-deck{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;position:static;width:100%;height:auto;inset:auto;pointer-events:auto;margin:6px 0 0}
+body.phone-console .console .left,body.phone-console .console .right{display:grid;grid-template-columns:1fr;grid-template-rows:auto auto;gap:4px;width:100%;height:auto;position:static;inset:auto;justify-items:center;align-items:center}
+body.phone-console .console .left .stick,body.phone-console .console .right .stick.small{display:grid;position:relative;inset:auto;transform:none;width:var(--stick);height:var(--stick);margin:0;order:0}
+body.phone-console .console .left .dpad,body.phone-console .console .right .abxy{position:relative;inset:auto;transform:none;margin:0;width:calc(3 * var(--tap));height:calc(3 * var(--tap));grid-template-columns:repeat(3,var(--tap));grid-template-rows:repeat(3,var(--tap));order:1}
+body.phone-console .console .dpad button,body.phone-console .console .abxy button{position:static;width:100%;height:100%;font-size:16px;touch-action:none}
+body.phone-console .console .system{position:static;inset:auto;display:flex;flex-direction:row;justify-content:center;align-items:center;width:100%;gap:12px;margin:2px 0}
+body.phone-console .console .system button{justify-content:center;min-height:44px;min-width:85px;padding:6px;border:1px solid #646b6a;border-radius:4px;background:#242c2b;font:700 12px system-ui}
+body.phone-console .console .system button::before{display:none}
+body.phone-console .console>.hinge{height:44px;min-height:44px}
+body.phone-console .console .hinge .shoulders{inset:0;gap:6px}
+body.phone-console .console .hinge .shoulders button,body.phone-console .console .hinge .shoulders #shoulder-combo{width:32%;height:44px;font:700 14px system-ui}
+body.phone-console .console .diagnostics{gap:6px;font-size:.7rem}
+body.phone-console .console .diagnostics button{min-height:44px}
+body.phone-console .console:fullscreen{height:100dvh!important;overflow:auto;justify-content:flex-start}

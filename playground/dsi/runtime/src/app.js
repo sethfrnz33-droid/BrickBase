@@ -3240,7 +3240,10 @@ const brickFull=document.getElementById('brick-fullscreen');brickFull.addEventLi
 document.getElementById('brick-audio').addEventListener('click',()=>audioBtn.click());
 new MutationObserver(()=>{const message=statusText.textContent;brickState.textContent=message;parent.postMessage({type:'brick-dsi-status',message},location.origin);}).observe(statusText,{subtree:true,childList:true,characterData:true});
 
-window.addEventListener('message',e=>{if(e.source===window.parent&&e.origin===location.origin&&e.data?.type==='brick-playground-display'&&['phone','desktop'].includes(e.data.mode))document.body.classList.toggle('phone-console',e.data.mode==='phone');});
+const reportBrickPhoneHeight=()=>{if(window.parent!==window&&document.body.classList.contains('phone-console')&&!document.fullscreenElement){const h=document.querySelector('.brick-dsi').getBoundingClientRect().height;if(h>0)window.parent.postMessage({type:'brick-playground-height',height:Math.ceil(h)+2},location.origin);}};
+window.addEventListener('message',e=>{if(e.source===window.parent&&e.origin===location.origin&&e.data?.type==='brick-playground-display'&&['phone','desktop'].includes(e.data.mode)){document.body.classList.toggle('phone-console',e.data.mode==='phone');requestAnimationFrame(reportBrickPhoneHeight);}});
+if(window.parent!==window&&typeof ResizeObserver==='function')new ResizeObserver(reportBrickPhoneHeight).observe(document.querySelector('.brick-dsi'));
+document.addEventListener('fullscreenchange',reportBrickPhoneHeight);
 
 async function startApp() {
   romInput.disabled = true;
